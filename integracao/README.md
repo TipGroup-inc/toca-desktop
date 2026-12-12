@@ -10,6 +10,7 @@ aprovações e alinhamento em PRs com muitos arquivos.
 | `kernel-correcoes.patch` | Cinco correções no OvsbK, descritas abaixo |
 | `overlay-toca.patch` | `/bin/toca` e `/bin/toca-notifica` no initramfs, comando `tocastart` com tela de boot no tipsh, `/etc/init` chamando `tocastart`, `grub.cfg` corrigido |
 | `tipos-toca.patch` | Os dois juntos |
+| `PEDIDO-DE-MERGE.md` | Texto pronto do PR para quem tem acesso ao GitHub do TipGroup |
 
 ## Correções no kernel OvsbK
 
