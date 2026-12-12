@@ -1,5 +1,25 @@
 # Histórico de mudanças
 
+## 0.1.1 — 12/12/2026
+
+### Corrigido
+- **Crash do Toca ao abrir o menu do Pytin** (GPF em `0x3a08bafa`, reportado
+  rodando o TipOS). O recorte SHAPE do menu gerava 11 retângulos num vetor
+  de 9 e estourava a pilha. O Toca agora compila com
+  `-fstack-protector-strong`.
+- GRUB: os comentários `/* */` do `grub.cfg` davam "syntax error" no boot.
+
+### Novo
+- Diálogo **"Até logo!"** (menu do Pytin → Desligar…, ou Ctrl+Alt+Del):
+  desligar, reiniciar ou recarregar o Toca.
+- Kernel: `reboot(2)` implementado no OvsbK (ACPI soft-off e reset pelo
+  8042), que antes era ignorado.
+- **Tela de boot** com o Pytin e barra de progresso, desenhada pelo tipsh
+  enquanto o X sobe; o Toca a mantém até o papel de parede entrar.
+- `rodar-tipos.sh`: QEMU com `zoom-to-fit`, para o painel não ficar
+  escondido em telas de 1366×768.
+- Ícone "reiniciar".
+
 ## 0.1.0 — 12/12/2026
 
 Primeira versão, testada no TipOS (kernel OvsbK) no QEMU.

@@ -874,3 +874,139 @@ int executar_evento(XEvento *e)
     }
     return 1;
 }
+
+/* ================================================================ Sair */
+/* Diálogo "Até logo!" (como a tela de saída do KDE 4): desligar e
+   reiniciar pelo reboot(2) do OvsbK, ou só recarregar o Toca. */
+static Tela ts;
+static int sa_aberto, sa_hover = -1;
+#define SA_W 520
+#define SA_H 250
+enum { SA_DESLIGAR, SA_REINICIAR, SA_TOCA, SA_CANCELAR, SA_N };
+
+static Ret sa_botao(int i)
+{
+    if (i == SA_CANCELAR) return (Ret){ SA_W - 124, SA_H - 46, 104, 30 };
+    return (Ret){ 150 + i * 120, 104, 110, 96 };
+}
+
+static void sa_desenha(void)
+{
+    Sup *s = ts.s;
+    const Destaque *d = &destaques[T.cfg.destaque];
+    static const char *rot[] = { "Desligar", "Reiniciar", "Recarregar o Toca" };
+    const Icone *ic[] = { &ic_sair_48, &ic_reiniciar_48, &ic_pytin_48 };
+    sup_limpa(s, 0);
+    pc_arredondado(s, 0, 0, SA_W, SA_H, 12, pc_pre(0xf01c2433u), pc_pre(0xf6121722u));
+    pc_arredondado(s, 1, 1, SA_W - 2, 60, 11, pc_pre(0x20ffffffu), pc_pre(0x02ffffffu));
+    pc_contorno_arred(s, 0, 0, SA_W, SA_H, 12, pc_pre((d->c1 & 0xffffff) | 0xb0000000u));
+    pc_icone(s, &ic_pytin_96, 26, 40, 255);
+    pc_texto(s, &fonte_titulo, 150, 46, "Até logo!", 0xffffffffu);
+    pc_texto(s, &fonte_pequena, 151, 70, "O que você quer fazer?", pc_pre(0xc0dfe6f0u));
+    for (int i = 0; i < SA_N; i++) {
+        Ret r = sa_botao(i);
+        int hov = i == sa_hover;
+        if (i == SA_CANCELAR) {
+            pc_arredondado(s, r.x, r.y, r.w, r.h, 6, pc_pre(hov ? 0x50ffffffu : 0x28ffffffu),
+                           pc_pre(hov ? 0x30ffffffu : 0x10ffffffu));
+            int tw = pc_largura(&fonte_ui, "Cancelar");
+            pc_texto(s, &fonte_ui, r.x + (r.w - tw) / 2, r.y + 20, "Cancelar", 0xffffffffu);
+            continue;
+        }
+        if (hov) {
+            pc_arredondado(s, r.x, r.y, r.w, r.h, 8, d->c1, d->c2);
+            pc_arredondado(s, r.x + 1, r.y + 1, r.w - 2, r.h / 2, 7, pc_pre(0x40ffffffu), pc_pre(0x08ffffffu));
+        } else {
+            pc_arredondado(s, r.x, r.y, r.w, r.h, 8, pc_pre(0x1effffffu), pc_pre(0x0affffffu));
+        }
+        pc_icone(s, ic[i], r.x + (r.w - 48) / 2, r.y + 12, 255);
+        int tw = pc_largura(&fonte_pequena, rot[i]);
+        pc_texto(s, &fonte_pequena, r.x + (r.w - tw) / 2, r.y + 82, rot[i], 0xffffffffu);
+    }
+    tela_suja_tudo(&ts);
+}
+
+static void sa_fecha(void)
+{
+    if (!sa_aberto) return;
+    sa_aberto = 0;
+    xp_solta_ponteiro(&T.x);
+    xp_solta_teclado(&T.x);
+    tela_destroi(&ts);
+}
+
+void sair_abre(void)
+{
+    if (sa_aberto) return;
+    menu_fecha();
+    popup_fecha();
+    sa_hover = -1;
+    ts.fundo = 0xff1c2433u;
+    if (tela_cria(&ts, T.x.raiz, (T.W - SA_W) / 2, (T.H - ALT_PAINEL - SA_H) / 2, SA_W, SA_H, 1, 1,
+                  XM_BOTAO | XM_BOTAO_SOLTO | XM_MOVIMENTO | XM_EXPOSE | XM_TECLA) < 0) return;
+    sa_aberto = 1;
+    sa_desenha();
+    xp_mapeia(&T.x, ts.win);
+    tela_envia(&ts);
+    xp_agarra_ponteiro(&T.x, ts.win, XM_BOTAO | XM_BOTAO_SOLTO | XM_MOVIMENTO);
+    xp_agarra_teclado(&T.x, ts.win);
+}
+
+static void encerra_sistema(long cmd, const char *quem)
+{
+    LOG("%s: fechando as janelas\n", quem);
+    for (Cliente *c = T.clientes; c; c = c->prox)
+        if (!c->interno) wm_fecha(c);
+    xp_sync(&T.x);
+    usleep(400000);
+    long r = sc(169 /* reboot */, 0xfee1dead, 672274793, cmd);
+    char m[160];
+    snprintf(m, sizeof m, "O kernel recusou o pedido (reboot devolveu %ld). Este TipOS tem o patch de energia?", r);
+    notif_envia("Não deu para desligar", m, &ic_info_32);
+}
+
+static void sa_executa(int i)
+{
+    sa_fecha();
+    if (i == SA_DESLIGAR) encerra_sistema(0x4321FEDC, "desligar");
+    else if (i == SA_REINICIAR) encerra_sistema(0x01234567, "reiniciar");
+    else if (i == SA_TOCA) { T.reiniciar = 1; T.rodando = 0; }
+}
+
+static int sa_em(int x, int y)
+{
+    for (int i = 0; i < SA_N; i++) {
+        Ret r = sa_botao(i);
+        if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) return i;
+    }
+    return -1;
+}
+
+int sair_evento(XEvento *e)
+{
+    if (!sa_aberto || e->janela != ts.win) return 0;
+    switch (e->tipo) {
+    case XE_EXPOSE: tela_expose(&ts, e->x, e->y, e->w, e->h); break;
+    case XE_MOVIMENTO: {
+        int i = sa_em(e->x, e->y);
+        if (i != sa_hover) { sa_hover = i; sa_desenha(); tela_envia(&ts); }
+        break;
+    }
+    case XE_BOTAO:
+        if (e->x < 0 || e->y < 0 || e->x >= SA_W || e->y >= SA_H) sa_fecha();
+        break;
+    case XE_BOTAO_SOLTO: {
+        int i = sa_em(e->x, e->y);
+        if (e->det == 1 && i >= 0) {
+            if (i == SA_CANCELAR) sa_fecha();
+            else sa_executa(i);
+        }
+        break;
+    }
+    case XE_TECLA:
+        if (xp_keysym(&T.x, e->det, 0) == 0xff1b) sa_fecha();
+        break;
+    default: break;
+    }
+    return 1;
+}

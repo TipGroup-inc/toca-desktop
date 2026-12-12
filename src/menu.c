@@ -78,8 +78,8 @@ static void desenha_menu(void)
             pc_texto_corte(s, &fonte_pequena, x0 + 50, y + 36, bloq ? bloq : a->desc, cd, W - x0 - 70);
         } else {
             pc_icone(s, &ic_sair_22, x0 + 13, y + (h - 22) / 2, 255);
-            pc_texto(s, &fonte_ui_negrito, x0 + 50, y + 18, "Reiniciar o Toca", ct);
-            pc_texto(s, &fonte_pequena, x0 + 50, y + 32, "Recarrega o desktop sem fechar o X", cd);
+            pc_texto(s, &fonte_ui_negrito, x0 + 50, y + 18, "Desligar…", ct);
+            pc_texto(s, &fonte_pequena, x0 + 50, y + 32, "Desligar, reiniciar ou recarregar o Toca", cd);
         }
         y += h;
     }
@@ -92,7 +92,7 @@ static void executa_item(int i)
 {
     menu_fecha();
     if (i < N_ORDEM) app_abre(app_por_id(ordem[i]));
-    else { T.reiniciar = 1; T.rodando = 0; }
+    else sair_abre();
 }
 
 void menu_abre(void)
@@ -106,8 +106,10 @@ void menu_abre(void)
     if (tm.prof == 32) {
         /* cantos arredondados de verdade: o ARGB já é transparente fora */
     } else if (T.x.shape_op) {
-        int16_t r[4 * 9]; int n = 0;
-        for (int j = 0; j < 8; j++) {
+        /* até 5 linhas de canto x 2 (cima e baixo) + o miolo = 11 retângulos
+           (era r[4*9]: estourava a pilha — crash 0x3a08bafa, 12/12/2026) */
+        int16_t r[4 * 11]; int n = 0;
+        for (int j = 0; j < 5; j++) {
             int in = j < 2 ? 4 - j * 2 : (j < 5 ? 1 : 0);
             if (!in) continue;
             r[4 * n] = in; r[4 * n + 1] = j; r[4 * n + 2] = MENU_W - 2 * in; r[4 * n + 3] = 1; n++;

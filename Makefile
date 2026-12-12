@@ -12,7 +12,7 @@
 CC      := zig cc
 ALVO    := -target x86_64-linux-musl
 BASE    := 0x3A000000
-CFLAGS  := -O2 -std=c11 -D_GNU_SOURCE -Wall -Wextra -Wno-unused-parameter -Isrc -Ibuild
+CFLAGS  := -O2 -fstack-protector-strong -std=c11 -D_GNU_SOURCE -Wall -Wextra -Wno-unused-parameter -Isrc -Ibuild
 LDFLAGS := -static -fno-pie -no-pie -Wl,--image-base=$(BASE) -Wl,--build-id=none -s
 FONTES_NOTO ?= /usr/share/fonts/noto
 TIPOS   ?= ../TipOS-staging

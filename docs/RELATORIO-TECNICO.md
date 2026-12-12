@@ -130,6 +130,8 @@ para entrada de mouse e teclado (`mouse_move`, `mouse_button`,
 | 8 | Sem RTC: `time()` conta desde o boot | `syscalls.rs`, nº 201 | relógio mostra "desde o boot" |
 | 9 | Janelas ARGB não são misturadas (não há compositor rodando) | sombra ARGB saiu como um bloco preto | pseudo-transparência (estilo KDE 3) |
 | 10 | O st não define título | fvwm mostrava "Untitled" | título vem do app lançado (`_NET_WM_PID`) |
+| 12 | `reboot(2)` era ignorado: não havia como desligar pelo desktop | `syscalls.rs`, nº 169 | **implementado** (patch 5) |
+| 13 | `grub.cfg` com comentários `/* */` dava "syntax error" a cada boot | captura do boot | **corrigido** |
 | 11 | Rodar de novo um binário que já está rodando destrói a cópia em execução | um modo `toca notifica` dentro do `/bin/toca` derrubou o desktop no teste | `toca-notifica` virou binário à parte (`0x3B800000`) e o lançador recusa `/bin/toca` |
 
 ### Detalhes dos bugs de kernel
@@ -202,7 +204,9 @@ no `exit`.
   12. Ctrl+F2 e Ctrl+F1 (áreas de trabalho);
   13. menu de contexto da mesa;
   14. Sobre;
-  15. Alt+Tab.
+  15. Alt+Tab;
+  16. tela de boot;
+  17. Ctrl+Alt+Del e Desligar, que desliga a VM de verdade.
 
   O teste também confere o serial: nenhuma exceção de CPU nem panic.
   As capturas ficam em `docs/capturas/`.

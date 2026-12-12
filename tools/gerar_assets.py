@@ -246,11 +246,21 @@ def ic_pasta():
     return sombra(i)
 
 
+def ic_reiniciar():
+    i = tela(); d = ImageDraw.Draw(i)
+    elipse_grad(i, (20, 20, 236, 236), (130, 230, 160, 255), (30, 150, 80, 255), (10, 90, 40, 255), 6)
+    d.arc((70, 70, 186, 186), 40, 330, fill=(255, 255, 255, 255), width=18)
+    d.polygon([(186, 52), (196, 120), (132, 96)], fill=(255, 255, 255, 255))
+    brilho(i, (40, 30, 216, 226), 90)
+    return sombra(i)
+
+
 ICONES = {
     'terminal': ic_terminal, 'config': ic_config, 'monitor': ic_monitor,
     'computador': ic_computador, 'executar': ic_executar, 'sair': ic_sair,
     'info': ic_info, 'areas': ic_areas, 'janela': ic_janela, 'sino': ic_sino,
     'editor': ic_editor, 'servidor_x': ic_servidor_x, 'pasta': ic_pasta,
+    'reiniciar': ic_reiniciar,
 }
 TAMANHOS = (16, 22, 32, 48)
 

@@ -7,8 +7,8 @@ aprovações e alinhamento em PRs com muitos arquivos.
 
 | Arquivo | Conteúdo |
 |---|---|
-| `kernel-correcoes.patch` | Quatro correções no OvsbK, descritas abaixo |
-| `overlay-toca.patch` | `/bin/toca` e `/bin/toca-notifica` no initramfs, comando `tocastart` no tipsh, `/etc/init` chamando `tocastart` |
+| `kernel-correcoes.patch` | Cinco correções no OvsbK, descritas abaixo |
+| `overlay-toca.patch` | `/bin/toca` e `/bin/toca-notifica` no initramfs, comando `tocastart` com tela de boot no tipsh, `/etc/init` chamando `tocastart`, `grub.cfg` corrigido |
 | `tipos-toca.patch` | Os dois juntos |
 
 ## Correções no kernel OvsbK
@@ -36,7 +36,20 @@ aprovações e alinhamento em PRs com muitos arquivos.
      montar uma cópia de 32 KB na pilha de kernel de 8 KB.
    - Custo: ~1,8 MB a mais de `.bss`.
 
-As quatro foram testadas juntas com o Xfbdev, o st, o Toca e o teste
+5. **`reboot(2)`** (`compat/linux/syscalls.rs`).
+   - Antes: a syscall era ignorada.
+   - Agora: aceita os números mágicos do Linux. `POWER_OFF` faz ACPI
+     soft-off nas portas 0x604 (QEMU), 0xB004 (Bochs) e 0x4004
+     (VirtualBox). `RESTART` faz reset pelo 8042 e, se ele falhar,
+     triple fault.
+
+Fora do kernel:
+- `grub.cfg` passa a usar comentários com `#` (os `/* */` davam erro de
+  sintaxe no boot).
+- O tipsh ganha a tela de boot (`shell/splash.h`, gerado por
+  `tools/gerar_splash.py`).
+
+As cinco foram testadas juntas com o Xfbdev, o st, o Toca e o teste
 `tests/qemu_interacao.py`: nenhuma exceção de CPU nem panic no serial.
 O desktop antigo (`xstart`: fvwm + st) continua disponível no tipsh.
 

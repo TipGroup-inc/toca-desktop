@@ -137,6 +137,8 @@ def confere(desc, ok):
 
 try:
     print('esperando o desktop…')
+    if espera(r'iniciando o Toca Desktop', 120):
+        foto('tela-de-boot', 5)
     confere('Toca anuncia "desktop no ar"', espera(r'\[toca\] desktop no ar', 150))
     confere('terminal gerenciado pelo Toca', espera(r'gerenciando .*"Terminal"', 60))
     foto('desktop-inicial', 3)
@@ -216,14 +218,26 @@ try:
     tecla('alt-tab')
     foto('alt-tab')
 
+    tecla('ctrl-alt-delete')
+    time.sleep(2)
+    foto('dialogo-sair', 1)
+    m = re.findall(r'clique', serial())
+    clique(512 - 260 + 150 + 55, (768 - 40 - 250) // 2 + 104 + 48)   # botão Desligar
+    t0 = time.time()
+    while qemu.poll() is None and time.time() - t0 < 25:
+        time.sleep(0.5)
+    confere('Desligar pelo diálogo desliga a máquina', qemu.poll() is not None and 'desligando' in serial())
+
     texto = serial()
     confere('sem exceção de CPU no serial', 'EXC vec' not in texto)
+    confere('sem estouro de pilha detectado', 'stack smashing' not in texto)
     confere('sem panic do kernel', 'panic' not in texto.lower() or 'panic!(' in texto)
     erros_x = re.findall(r'erro X Bad\w+', texto)
     print(f'  erros do protocolo X: {len(erros_x)} {sorted(set(erros_x))}')
 finally:
     try:
-        cmd('quit', 0.5)
+        if qemu.poll() is None:
+            cmd('quit', 0.5)
     except OSError:
         pass
     qemu.wait(timeout=10)

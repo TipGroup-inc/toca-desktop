@@ -19,6 +19,8 @@ de coelho, e "toca" é a casa do coelho.
 | **Notificações** | Balões translúcidos que somem sozinhos e histórico no sino. Outros programas usam `toca-notifica "Título" "Texto"` |
 | **Central de Configurações** | Cor de destaque, papel de parede, transparência, número de áreas, notificações, relógio e informações do sistema |
 | **Apps internos** | Monitor do sistema, Executar comando (Alt+F2, estilo KRunner), Sobre o TipOS |
+| **Energia** | Diálogo "Até logo!": desligar e reiniciar de verdade (via `reboot(2)` no OvsbK) ou recarregar o Toca |
+| **Tela de boot** | Pytin, marca e barra de progresso desenhados pelo tipsh enquanto o X sobe |
 | **Biblioteca visual (pincel)** | Antialias, degradês, sombras gaussianas, texto Noto Sans, ícones coloridos próprios |
 | **Efeitos** | Pseudo-transparência (estilo KDE 3) em menus, painel e notificações; sombra suave na janela em foco; brilho no hover; esmaecimento das notificações |
 
@@ -26,6 +28,7 @@ de coelho, e "toca" é a casa do coelho.
 |---|---|
 | ![Menu do Pytin](docs/capturas/menu.png) | ![Central de Configurações](docs/capturas/central.png) |
 | ![Executar comando](docs/capturas/executar.png) | ![Monitor do sistema](docs/capturas/monitor.png) |
+| ![Tela de boot](docs/capturas/tela-de-boot.png) | ![Desligar](docs/capturas/desligar.png) |
 
 Todas as capturas são do TipOS real, rodando no QEMU (ver
 `tests/qemu_interacao.py`).
@@ -41,6 +44,7 @@ Todas as capturas são do TipOS real, rodando no QEMU (ver
 | Ctrl+F1 … F4 | Ir para a área 1…4 |
 | Ctrl+Alt+← / → | Área anterior / próxima |
 | Ctrl+Alt+T | Terminal |
+| Ctrl+Alt+Del | Desligar, reiniciar ou recarregar o Toca |
 
 ## Compilar e testar
 
@@ -54,6 +58,10 @@ make tipos           # copia para ../TipOS-staging/userland-tipos/build/toca.elf
 
 No TipOS, o comando `tocastart` do tipsh sobe o Xfbdev e o Toca. O
 `/etc/init` do overlay já chama `tocastart`.
+
+Para rodar no QEMU numa janela que cabe em telas de 768 linhas (sem
+esconder o painel), use `./rodar-tipos.sh`. Para tela cheia, use
+`./rodar-tipos.sh --tela-cheia`.
 
 ## Como funciona
 
@@ -73,8 +81,9 @@ corrigidos, está em
 ## Mudanças no TipOS
 
 O Toca precisou de correções no kernel OvsbK: salvar FPU/SSE na troca
-de contexto, envelhecimento do escalonador, `munmap` parcial e buffers
-de socket. Elas estão em `integracao/` como patch para o
+de contexto, envelhecimento do escalonador, `munmap` parcial, buffers
+de socket e `reboot(2)` para desligar e reiniciar. Também corrigi os
+comentários do `grub.cfg`, que davam erro de sintaxe no boot. Elas estão em `integracao/` como patch para o
 `TipOS-staging`, com a explicação de cada uma. Nada foi enviado ao
 repositório original.
 

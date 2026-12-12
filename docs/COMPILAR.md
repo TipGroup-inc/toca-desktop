@@ -38,6 +38,17 @@ qemu-system-x86_64 -boot order=d -cdrom TipOS.iso -m 1024M -vga std -serial stdi
 O `/etc/init` do overlay chama `tocastart`, então o TipOS boota direto
 no Toca. No serial aparece `[toca] desktop no ar`.
 
+Em telas de 768 linhas, a janela do QEMU não cabe e o painel do Toca
+fica escondido. Use `./rodar-tipos.sh`, que liga o `zoom-to-fit`, ou
+`./rodar-tipos.sh --tela-cheia`. No QEMU, Ctrl+Alt+G solta o mouse e
+Ctrl+Alt+F alterna a tela cheia.
+
+A tela de boot do tipsh vem de `tools/gerar_splash.py`:
+
+```bash
+python3 tools/gerar_splash.py /usr/share/fonts/noto ../TipOS-staging/userland-tipos/shell/splash.h
+```
+
 ## Teste de interação (TipOS real)
 
 ```bash

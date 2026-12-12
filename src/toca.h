@@ -202,6 +202,8 @@ int  interno_evento(XEvento *e);
 void interno_fechado(struct Interno *in);
 void interno_tick(void);
 void executar_abre(void);
+void sair_abre(void);
+int  sair_evento(XEvento *e);
 int  executar_evento(XEvento *e);
 void apps_reaper(void);
 const Icone *icone_para_titulo(const char *titulo, int tam);
