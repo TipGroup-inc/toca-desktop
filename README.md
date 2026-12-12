@@ -84,7 +84,9 @@ O Toca precisou de correções no kernel OvsbK: salvar FPU/SSE na troca
 de contexto, envelhecimento do escalonador, `munmap` parcial, buffers
 de socket e `reboot(2)` para desligar e reiniciar. Também corrigi os
 comentários do `grub.cfg`, que davam erro de sintaxe no boot. Elas estão em `integracao/` como patch para o
-`TipOS-staging`, com a explicação de cada uma. Nada foi enviado ao
+`TipOS-staging`. A especificação arquivo por arquivo (antes, depois,
+por quê e como foi testado) está em
+[docs/ESPECIFICACAO-MUDANCAS-TIPOS.md](docs/ESPECIFICACAO-MUDANCAS-TIPOS.md). Nada foi enviado ao
 repositório original.
 
 ## Licenças
