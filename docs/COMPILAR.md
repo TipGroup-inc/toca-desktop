@@ -1,0 +1,50 @@
+# Como compilar o Toca e testar no TipOS
+
+## Dependências do host
+
+| Ferramenta | Para quê |
+|---|---|
+| `zig` 0.13+ (`zig cc`) | compilar o Toca como ELF musl estático |
+| `python3` + Pillow | gerar fontes, ícones e o Pytin colorido (`tools/`) |
+| Noto Sans (`NotoSans-Regular.ttf`, `NotoSans-Bold.ttf`) | atlas de fontes; caminho em `FONTES_NOTO` |
+| Rust (rustup, alvo `x86_64-unknown-none`), `nasm`, `grub-mkrescue`, `xorriso` | compilar o TipOS |
+| `qemu-system-x86_64` | rodar e testar |
+
+## Toca
+
+```bash
+make                                   # build/toca e build/toca-notifica
+make FONTES_NOTO=/caminho/das/fontes   # se a Noto não estiver em /usr/share/fonts/noto
+make testes                            # testes do host (pincel, protocolo, config, alocador)
+```
+
+O `build/toca` sai como ELF64 **ET_EXEC** em `0x3A000000` e o
+`build/toca-notifica` em `0x3B800000`. No OvsbK cada binário precisa de
+um endereço fixo livre (ver `docs/RELATORIO-TECNICO.md`).
+
+## TipOS com o Toca
+
+```bash
+mkdir -p ~/tipos && cd ~/tipos         # caminho SEM espaços (o Makefile do TipOS quebra)
+git clone https://github.com/TipGroup-inc/TipOS-staging.git
+git clone https://github.com/Bugs-Appettit-inc/OvsbOs.git      # userland, X11, fontes, XKB
+git clone <este repositório> toca-desktop
+cd TipOS-staging && git apply ../toca-desktop/integracao/tipos-toca.patch
+cd ../toca-desktop && make tipos
+cd ../TipOS-staging && make all
+qemu-system-x86_64 -boot order=d -cdrom TipOS.iso -m 1024M -vga std -serial stdio
+```
+
+O `/etc/init` do overlay chama `tocastart`, então o TipOS boota direto
+no Toca. No serial aparece `[toca] desktop no ar`.
+
+## Teste de interação (TipOS real)
+
+```bash
+python3 tests/qemu_interacao.py ../TipOS-staging/TipOS.iso /tmp/toca-teste
+```
+
+O script boota a ISO, usa mouse e teclado pelo monitor do QEMU, salva
+uma captura por passo e falha se o serial mostrar exceção de CPU,
+panic ou se algum passo não acontecer. Leva uns 4 minutos no QEMU sem
+KVM.

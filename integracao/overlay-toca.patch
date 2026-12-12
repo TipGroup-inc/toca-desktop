@@ -1,0 +1,113 @@
+diff --git a/OvsbK/build.rs b/OvsbK/build.rs
+index ff19d2a..683d18b 100644
+--- a/OvsbK/build.rs
++++ b/OvsbK/build.rs
+@@ -166,13 +166,20 @@ fn main() {
+     // futextest: teste da fila de espera do futex + timeout.
+     let futextest =
+         pick_file(&[&tipos_root.join("build/futextest.elf")], &out_dir, "build/futextest.elf");
++    // toca: desktop nativo do TipOS (repo toca-desktop, `make tipos`).
++    // Sem ele, /bin/toca fica vazio e o `tocastart` avisa e não sobe.
++    let toca = pick_file(&[&tipos_root.join("build/toca.elf")], &out_dir, "build/toca.elf");
++    println!("cargo:rustc-env=TIPOS_TOCA={}", toca.display());
++    let toca_notifica =
++        pick_file(&[&tipos_root.join("build/toca-notifica.elf")], &out_dir, "build/toca-notifica.elf");
++    println!("cargo:rustc-env=TIPOS_TOCA_NOTIFICA={}", toca_notifica.display());
+     println!("cargo:rustc-env=TIPOS_SHELL_DATA={}", shell_data.display());
+     println!("cargo:rustc-env=TIPOS_FVWM_CONFIG={}", fvwm_config.display());
+     println!("cargo:rustc-env=TIPOS_INIT={}", init_script.display());
+     println!("cargo:rustc-env=TIPOS_SIGTEST={}", sigtest.display());
+     println!("cargo:rustc-env=TIPOS_FUTEXTEST={}", futextest.display());
+     println!("cargo:rerun-if-env-changed=TIPOS_USERLAND");
+-    for p in [&shell_data, &fvwm_config, &init_script, &sigtest, &futextest] {
++    for p in [&shell_data, &fvwm_config, &init_script, &sigtest, &futextest, &toca, &toca_notifica] {
+         println!("cargo:rerun-if-changed={}", p.display());
+     }
+ }
+diff --git a/OvsbK/src/kernel/initramfs.rs b/OvsbK/src/kernel/initramfs.rs
+index 645c4f2..46e9b8a 100644
+--- a/OvsbK/src/kernel/initramfs.rs
++++ b/OvsbK/src/kernel/initramfs.rs
+@@ -29,6 +29,21 @@ pub static FILES: &[InitFile] = &[
+         path: "/bin/tipsh",
+         data: include_bytes!(env!("TIPOS_SHELL_DATA")),
+     },
++    InitFile {
++        // Toca Desktop: ambiente gráfico nativo do TipOS (gerenciador de
++        // janelas + painel + menu + notificações), ET_EXEC em 0x3A000000.
++        // Vem do overlay ../userland-tipos/build/toca.elf (`make tipos`
++        // no repo toca-desktop). Sobe com o comando `tocastart` do tipsh.
++        path: "/bin/toca",
++        data: include_bytes!(env!("TIPOS_TOCA")),
++    },
++    InitFile {
++        // Notificações para o Toca a partir do shell/programas:
++        // `toca-notifica "Título" "Texto"` (ET_EXEC em 0x3B800000, à
++        // parte do /bin/toca para não sobrescrever o desktop).
++        path: "/bin/toca-notifica",
++        data: include_bytes!(env!("TIPOS_TOCA_NOTIFICA")),
++    },
+     InitFile {
+         path: "/bin/hello",
+         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/build/hello.elf")),
+diff --git a/userland-tipos/etc-init b/userland-tipos/etc-init
+index 619d07a..04e129b 100644
+--- a/userland-tipos/etc-init
++++ b/userland-tipos/etc-init
+@@ -11,4 +11,4 @@
+ 
+ echo /etc/init ~ acordando o desktop fofinho, kyun!
+ @delay 100
+-xstart
++tocastart
+diff --git a/userland-tipos/shell/main.c b/userland-tipos/shell/main.c
+index 5026dc6..f27db75 100644
+--- a/userland-tipos/shell/main.c
++++ b/userland-tipos/shell/main.c
+@@ -304,7 +304,7 @@ static void fb_clear(void) {
+ 
+ static void run_command(char *line) {
+     if (streq(line, "help")) {
+-        print("commands: help, version, fbtest, mem, mouse, hello, linux, x11, xfbdev, openbox, gb, drmtest, egltest, fork, busybox, exit\n");
++        print("commands: help, version, tocastart, xstart, fbtest, mem, mouse, hello, linux, x11, xfbdev, openbox, gb, drmtest, egltest, fork, busybox, exit\n");
+         print("  mem — uso da arena anonima do kernel (brk/mmap)\n");
+         print("  gb [rom] — emulador Game Boy (padrao: /share/roms/dmg-acid2.gb)\n");
+         print("  busybox [applet args...] — roda o BusyBox (ex.: busybox sh, busybox ls /bin)\n");
+@@ -453,6 +453,37 @@ static void run_command(char *line) {
+         long r = sys_execve("/bin/st", argv);
+         print("execve /bin/st falhou\n");
+         (void)r;
++    } else if (streq(line, "tocastart")) {
++        // Desktop nativo do TipOS: Xfbdev + Toca (gerenciador de janelas,
++        // painel, menu e notificacoes em /bin/toca). Mesma sessao
++        // intermediaria do xstart (o shell nao sobrevive como pai do X).
++        // O Toca abre o terminal sozinho (preferencia "abrir um terminal
++        // ao iniciar"), entao aqui so sobem o X e o desktop.
++        print("iniciando o Toca Desktop (X + toca)... kyun~\n");
++        fb_print("iniciando o Toca Desktop (X + toca)... kyun~\n");
++        fb_flush_if_dirty();
++        long spid = sys_fork();
++        if (spid == 0) {
++            long pid = sys_fork();
++            if (pid == 0) {
++                char *argv[] = { "/bin/Xfbdev", "-retro", "-xkbdir", "/share/X11/xkb", "-fp", "/share/fonts/X11/misc", "-mouse", "evdev,,device=/dev/input/event1", "-keybd", "evdev,,device=/dev/input/event0", NULL };
++                sys_execve("/bin/Xfbdev", argv);
++                sys_exit(1);
++            }
++            sleep_yield(5000);
++            pid = sys_fork();
++            if (pid == 0) {
++                char *argv[] = { "/bin/toca", NULL };
++                sys_execve_env("/bin/toca", argv, x_envp);
++                print("execve /bin/toca falhou (overlay sem toca.elf?)\n");
++                sys_exit(1);
++            }
++            sys_exit(0); // sessao sai; X e toca ficam orfaos
++        }
++        int status = 0;
++        sys_waitpid(spid, &status);
++        print("Toca Desktop no ar ~ moe moe <3\n");
++        g_fb_suspended = 1;
+     } else if (streq(line, "xstart")) {
+         // Desktop X11 completo: Xfbdev + fvwm + st. Usa uma
+         // SESSAO intermediaria: o shell forka a sessao; a sessao forka

@@ -1,0 +1,90 @@
+# Toca Desktop
+
+O **Toca** é o ambiente gráfico nativo do **TipOS** (kernel OvsbK). Foi
+escrito do zero para o sistema, com inspiração visual no KDE 3 e no
+KDE 4. Não é um fork do Plasma, não é um tema e não usa bibliotecas
+do KDE. O mascote é o **Pytin**, uma caixa de ferramentas com orelhas
+de coelho, e "toca" é a casa do coelho.
+
+![Toca Desktop no TipOS](docs/capturas/desktop.png)
+
+## O que tem
+
+| Componente | O que faz |
+|---|---|
+| **Gerenciador de janelas** | Molduras com cantos arredondados (SHAPE), barra de título em degradê com ícone e botões, foco por clique, mover pela barra ou com Alt+arrastar, redimensionar pelas bordas, maximizar com duplo clique, minimizar, menu da janela |
+| **Painel** | Botão do Pytin, atalhos rápidos, barra de tarefas, paginador das áreas de trabalho com miniaturas, sino de notificações e relógio |
+| **Menu de aplicativos** | Faixa lateral vertical (KDE 3) com cabeçalho e descrições (Kickoff, KDE 4); navegação por teclado |
+| **Áreas de trabalho** | Até 4. Troca pelo paginador, por Ctrl+F1…F4, Ctrl+Alt+←/→ e pela rodinha; mover janelas pelo menu da janela |
+| **Notificações** | Balões translúcidos que somem sozinhos e histórico no sino. Outros programas usam `toca-notifica "Título" "Texto"` |
+| **Central de Configurações** | Cor de destaque, papel de parede, transparência, número de áreas, notificações, relógio e informações do sistema |
+| **Apps internos** | Monitor do sistema, Executar comando (Alt+F2, estilo KRunner), Sobre o TipOS |
+| **Biblioteca visual (pincel)** | Antialias, degradês, sombras gaussianas, texto Noto Sans, ícones coloridos próprios |
+| **Efeitos** | Pseudo-transparência (estilo KDE 3) em menus, painel e notificações; sombra suave na janela em foco; brilho no hover; esmaecimento das notificações |
+
+| | |
+|---|---|
+| ![Menu do Pytin](docs/capturas/menu.png) | ![Central de Configurações](docs/capturas/central.png) |
+| ![Executar comando](docs/capturas/executar.png) | ![Monitor do sistema](docs/capturas/monitor.png) |
+
+Todas as capturas são do TipOS real, rodando no QEMU (ver
+`tests/qemu_interacao.py`).
+
+## Atalhos
+
+| Tecla | Ação |
+|---|---|
+| Alt+F1, Ctrl+Esc, Super | Menu do Pytin |
+| Alt+F2 | Executar comando |
+| Alt+Tab | Próxima janela |
+| Alt+F4 | Fechar janela |
+| Ctrl+F1 … F4 | Ir para a área 1…4 |
+| Ctrl+Alt+← / → | Área anterior / próxima |
+| Ctrl+Alt+T | Terminal |
+
+## Compilar e testar
+
+Instruções completas em [docs/COMPILAR.md](docs/COMPILAR.md). Resumo:
+
+```bash
+make                 # build/toca (ELF64 ET_EXEC, musl estático, 0x3A000000)
+make testes          # testes automatizados no host
+make tipos           # copia para ../TipOS-staging/userland-tipos/build/toca.elf
+```
+
+No TipOS, o comando `tocastart` do tipsh sobe o Xfbdev e o Toca. O
+`/etc/init` do overlay já chama `tocastart`.
+
+## Como funciona
+
+- **Protocolo X11 próprio (`src/xp.c`):** o TipOS não tem libX11 para
+  musl, então o Toca fala o protocolo direto pelo socket UNIX do Xfbdev.
+- **Tudo num processo:** no OvsbK não há espaço de memória por processo
+  e o `fork` divide o heap com o pai. Por isso o gerenciador de janelas,
+  o painel, o menu, as notificações e os apps internos rodam juntos.
+- **Uma cópia por binário:** dois `st` ao mesmo tempo se sobrescreveriam
+  na memória. O lançador controla isso e avisa com uma notificação.
+
+Detalhes em [docs/ARQUITETURA.md](docs/ARQUITETURA.md). A investigação
+do TipOS, com as limitações e os bugs de kernel encontrados e
+corrigidos, está em
+[docs/RELATORIO-TECNICO.md](docs/RELATORIO-TECNICO.md).
+
+## Mudanças no TipOS
+
+O Toca precisou de correções no kernel OvsbK: salvar FPU/SSE na troca
+de contexto, envelhecimento do escalonador, `munmap` parcial e buffers
+de socket. Elas estão em `integracao/` como patch para o
+`TipOS-staging`, com a explicação de cada uma. Nada foi enviado ao
+repositório original.
+
+## Licenças
+
+- Código do Toca: MIT (ver `LICENSE`).
+- Noto Sans: SIL Open Font License 1.1 (`licencas/NotoSans-OFL.txt`),
+  rasterizada no build.
+- Ícones: desenhados pelo próprio `tools/gerar_assets.py`; fazem parte
+  do projeto.
+- Pytin: mascote do TipOS (TipGroup). O traço original está em
+  `assets/pytin-traco.png`, e a versão colorida é gerada por
+  `tools/colorir_pytin.py`.
