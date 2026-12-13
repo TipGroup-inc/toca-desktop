@@ -90,6 +90,17 @@ também pelo app Logs. Saída completa no serial e em `/tmp/toca-sonda.log`.
 | X11 | 0 erros de protocolo em todos os testes | — |
 | Estabilidade | Teste de 23 passos com 9 apps abertos ao mesmo tempo: sem exceção de CPU, sem estouro de pilha | — |
 
+**Achados da sessão do port do fvwm3** (não verificados pela sonda do
+Toca, registrados para a Ohime):
+
+1. No `fork`, os `rbp` salvos dentro da pilha copiada não são ajustados
+   para o novo endereço. Código compilado com frame pointer faz o filho
+   escrever na pilha do pai.
+2. O `pipe2(O_CLOEXEC)` e o `F_SETFD` são ignorados. Por isso o
+   `posix_spawn` do musl só retorna quando o filho termina.
+
+O Toca não é afetado: o filho só faz syscalls cruas até o `execve`.
+
 **Áudio:** precisaria de um driver no OvsbK (AC'97 ou Intel HDA no QEMU,
 com `-device intel-hda`), de DMA com memória física contígua e de uma
 interface como `/dev/dsp` (OSS). Hoje o kernel não tem nada disso, então
