@@ -18,7 +18,8 @@ de coelho, e "toca" é a casa do coelho.
 | **Áreas de trabalho** | Até 4. Troca pelo paginador, por Ctrl+F1…F4, Ctrl+Alt+←/→ e pela rodinha; mover janelas pelo menu da janela |
 | **Notificações** | Balões translúcidos que somem sozinhos e histórico no sino. Outros programas usam `toca-notifica "Título" "Texto"` |
 | **Central de Configurações** | Cor de destaque, papel de parede, transparência, número de áreas, notificações, relógio e informações do sistema |
-| **Apps internos** | Monitor do sistema, Executar comando (Alt+F2, estilo KRunner), Sobre o TipOS |
+| **Apps nativos** | Arquivos, Notas, Calculadora, Relógio, Paint, Imagens, Hex, Archive, Logs, Dispositivos, Manual, Monitor do sistema, Sobre o TipOS |
+| **Busca** | Alt+F2 (estilo KRunner): acha apps e arquivos e abre cada arquivo no app certo |
 | **Energia** | Diálogo "Até logo!": desligar e reiniciar de verdade (via `reboot(2)` no OvsbK) ou recarregar o Toca |
 | **Tela de boot** | Pytin, marca e barra de progresso desenhados pelo tipsh enquanto o X sobe |
 | **Biblioteca visual (pincel)** | Antialias, degradês, sombras gaussianas, texto Noto Sans, ícones coloridos próprios |
@@ -30,8 +31,24 @@ de coelho, e "toca" é a casa do coelho.
 | ![Executar comando](docs/capturas/executar.png) | ![Monitor do sistema](docs/capturas/monitor.png) |
 | ![Tela de boot](docs/capturas/tela-de-boot.png) | ![Desligar](docs/capturas/desligar.png) |
 
+### Apps (0.2.0)
+
+| | |
+|---|---|
+| ![Arquivos](docs/capturas/apps/arquivos.png) | ![Paint](docs/capturas/apps/paint.png) |
+| ![Busca de arquivos](docs/capturas/apps/busca.png) | ![Archive](docs/capturas/apps/archive.png) |
+| ![Calculadora](docs/capturas/apps/calculadora.png) | ![Hex](docs/capturas/apps/hex.png) |
+| ![Logs com diagnóstico](docs/capturas/apps/logs.png) | ![Dispositivos](docs/capturas/apps/dispositivos.png) |
+| ![Manual](docs/capturas/apps/manual.png) | ![Vários apps abertos](docs/capturas/apps/todos-abertos.png) |
+
 Todas as capturas são do TipOS real, rodando no QEMU (ver
-`tests/qemu_interacao.py`).
+`tests/qemu_interacao.py`, `tests/qemu_apps.py` e `tests/qemu_apps2.py`).
+
+**Gravação:** no TipOS só o `/tmp` grava (em RAM, 16 arquivos de até
+64 KB), e tudo some no próximo boot. Os apps avisam quando um arquivo não
+cabe. Detalhes, bugs e testes estão em
+[docs/RELATORIO-ETAPA-2.md](docs/RELATORIO-ETAPA-2.md). A API para criar
+apps está em [docs/PINCEL.md](docs/PINCEL.md).
 
 ## Atalhos
 

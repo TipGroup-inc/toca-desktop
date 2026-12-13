@@ -1,15 +1,21 @@
 # Integração com o TipOS
 
 Estes patches valem para o `TipGroup-inc/TipOS-staging` no commit
-`b0688b0`. Nada foi enviado ao repositório original: aplicar é decisão
+`c85b528` (origin/main). Há um patch por branch em `por-branch/`. Aplique
+só os que quiser, por exemplo
+`git apply integracao/por-branch/kernel-reboot.patch`. O
+`tipos-toca-experimental.patch` junta todas as branches e põe a
+`toca-sonda` no boot. Nada foi enviado ao repositório original: aplicar é decisão
 do time do TipOS. O fluxo do `CONTRIBUTING.md` exige PR com 2
 aprovações e alinhamento em PRs com muitos arquivos.
 
 | Arquivo | Conteúdo |
 |---|---|
-| `kernel-correcoes.patch` | Cinco correções no OvsbK, descritas abaixo |
-| `overlay-toca.patch` | `/bin/toca` e `/bin/toca-notifica` no initramfs, comando `tocastart` com tela de boot no tipsh, `/etc/init` chamando `tocastart`, `grub.cfg` corrigido |
-| `tipos-toca.patch` | Os dois juntos |
+| `por-branch/kernel-*.patch` | Uma correção do OvsbK por arquivo (descrições abaixo) |
+| `por-branch/kernel-tmpfs-diretorios.patch` | Listagem de `/etc` e `/tmp`, subpastas no `/tmp`, `rename` e `rmdir` (etapa 2) |
+| `por-branch/fix-grub-comentarios.patch` | `grub.cfg` com comentários `#` |
+| `por-branch/toca-integracao.patch` | `/bin/toca`, `/bin/toca-notifica`, `/bin/toca-sonda` no initramfs; `tocastart` com tela de boot no tipsh |
+| `tipos-toca-experimental.patch` | Tudo junto; o `/etc/init` roda a sonda e depois o `tocastart` |
 | `PEDIDO-DE-MERGE.md` | Texto pronto do PR para quem tem acesso ao GitHub do TipGroup |
 
 ## Correções no kernel OvsbK
@@ -59,7 +65,7 @@ O desktop antigo (`xstart`: fvwm + st) continua disponível no tipsh.
 ```bash
 cd TipOS-staging
 git checkout -b desktop/toca
-git apply ../toca-desktop/integracao/tipos-toca.patch
+git apply ../toca-desktop/integracao/tipos-toca-experimental.patch
 cd ../toca-desktop && make tipos      # copia toca.elf e toca-notifica.elf para o overlay
 cd ../TipOS-staging && make all       # kernel + ISO
 python3 ../toca-desktop/tests/qemu_interacao.py TipOS.iso /tmp/toca-teste

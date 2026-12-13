@@ -1,0 +1,59 @@
+diff --git a/OvsbK/src/compat/linux/syscalls.rs b/OvsbK/src/compat/linux/syscalls.rs
+index 577c43d..d316f3f 100644
+--- a/OvsbK/src/compat/linux/syscalls.rs
++++ b/OvsbK/src/compat/linux/syscalls.rs
+@@ -3207,7 +3207,7 @@ pub fn linux_syscall_dispatch(
+             }
+             0
+         }
+-        169 => 0, // reboot (ignorado — sem permissao)
++        169 => linux_reboot(a1, a2, a3), // reboot(2): desligar/reiniciar (Toca Desktop)
+         186 => process::current_pid() as u64, // gettid (= pid, single-thread)
+         187 => 0, // readahead
+         188 => 0, // setxattr (ignorado)
+@@ -3708,3 +3708,45 @@ pub fn linux_syscall_dispatch(
+         }
+     }
+ }
++
++
++/// reboot(2) com os números mágicos do Linux (2026-12-12, Toca Desktop).
++/// POWER_OFF: ACPI soft-off nas portas do QEMU (0x604), Bochs/QEMU antigo
++/// (0xB004) e VirtualBox (0x4004). RESTART: pulso de reset pelo
++/// controlador de teclado (0x64 <- 0xFE); se não reiniciar, triple fault.
++/// O TipOS é monousuário: não há CAP_SYS_BOOT para conferir.
++fn linux_reboot(magic1: usize, magic2: usize, cmd: usize) -> u64 {
++    const MAGIC1: usize = 0xfee1dead;
++    const MAGIC2: [usize; 4] = [672274793, 85072278, 369367448, 537993216];
++    const CMD_RESTART: usize = 0x01234567;
++    const CMD_POWER_OFF: usize = 0x4321FEDC;
++    const CMD_HALT: usize = 0xCDEF0123;
++    if (magic1 & 0xffff_ffff) != MAGIC1 || !MAGIC2.contains(&(magic2 & 0xffff_ffff)) {
++        return errno(-22);
++    }
++    let cmd = cmd & 0xffff_ffff;
++    unsafe {
++        match cmd {
++            CMD_POWER_OFF | CMD_HALT => {
++                crate::serial_write_str("reboot(2): desligando, tchau~ <3\n");
++                core::arch::asm!("out dx, ax", in("dx") 0x604u16, in("ax") 0x2000u16, options(nomem, nostack));
++                core::arch::asm!("out dx, ax", in("dx") 0xB004u16, in("ax") 0x2000u16, options(nomem, nostack));
++                core::arch::asm!("out dx, ax", in("dx") 0x4004u16, in("ax") 0x3400u16, options(nomem, nostack));
++                loop {
++                    core::arch::asm!("cli", "hlt", options(nomem, nostack));
++                }
++            }
++            CMD_RESTART => {
++                crate::serial_write_str("reboot(2): reiniciando, kyun~\n");
++                core::arch::asm!("out dx, al", in("dx") 0x64u16, in("al") 0xFEu8, options(nomem, nostack));
++                // sem reset do 8042: IDT vazia + interrupção = triple fault
++                let idt_vazia: [u16; 5] = [0; 5];
++                core::arch::asm!("lidt [{0}]", "int3", in(reg) idt_vazia.as_ptr(), options(nostack));
++                loop {
++                    core::arch::asm!("cli", "hlt", options(nomem, nostack));
++                }
++            }
++            _ => errno(-22),
++        }
++    }
++}

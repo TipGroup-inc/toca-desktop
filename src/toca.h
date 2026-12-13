@@ -7,7 +7,7 @@
 #include "xp.h"
 #include "ui.h"
 
-#define TOCA_VERSAO "0.1.0"
+#define TOCA_VERSAO "0.2.0"
 void toca_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 #define LOG(...) toca_log(__VA_ARGS__)
 

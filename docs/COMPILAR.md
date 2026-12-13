@@ -29,7 +29,7 @@ mkdir -p ~/tipos && cd ~/tipos         # caminho SEM espaços (o Makefile do Tip
 git clone https://github.com/TipGroup-inc/TipOS-staging.git
 git clone https://github.com/Bugs-Appettit-inc/OvsbOs.git      # userland, X11, fontes, XKB
 git clone <este repositório> toca-desktop
-cd TipOS-staging && git apply ../toca-desktop/integracao/tipos-toca.patch
+cd TipOS-staging && git apply ../toca-desktop/integracao/tipos-toca-experimental.patch
 cd ../toca-desktop && make tipos
 cd ../TipOS-staging && make all
 qemu-system-x86_64 -boot order=d -cdrom TipOS.iso -m 1024M -vga std -serial stdio
@@ -53,7 +53,15 @@ python3 tools/gerar_splash.py /usr/share/fonts/noto ../TipOS-staging/userland-ti
 
 ```bash
 python3 tests/qemu_interacao.py ../TipOS-staging/TipOS.iso /tmp/toca-teste
+python3 tests/qemu_apps.py      ../TipOS-staging/TipOS.iso /tmp/toca-apps    # Arquivos, Notas, Calculadora, Relógio
+python3 tests/qemu_apps2.py     ../TipOS-staging/TipOS.iso /tmp/toca-apps2   # Paint, Imagens, Archive, Hex, Logs, Dispositivos, Manual
 ```
+
+O `make` também gera `build/manual.c` a partir de `docs/manual/*.md` e
+`docs/PINCEL.md` (precisa de `python3`). O `make tipos` copia
+`toca.elf`, `toca-notifica.elf` e `toca-sonda.elf`. Depois de copiar,
+rode `touch OvsbK/build.rs` no TipOS, para o kernel reembutir os
+binários.
 
 O script boota a ISO, usa mouse e teclado pelo monitor do QEMU, salva
 uma captura por passo e falha se o serial mostrar exceção de CPU,

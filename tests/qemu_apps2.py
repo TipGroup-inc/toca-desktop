@@ -25,7 +25,9 @@ def busca(texto, titulo, foto=None):
     if foto:
         t.foto(foto, 0.5)
     t.tecla('ret')
-    ok = t.espera(r'gerenciando .*"' + re.escape(titulo), 25, depois=marca)
+    ok = t.espera(r'gerenciando .*"' + re.escape(titulo), 8, depois=marca)
+    # app já aberto: reaproveita a janela (uma instância por app)
+    ok = ok or t.espera(r'busca: abrindo|abriu', 8, depois=marca)
     t.confere(f'"{texto}" no Executar abre {titulo}', ok)
     return t.conteudo(titulo)
 

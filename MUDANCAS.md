@@ -1,5 +1,37 @@
 # Histórico de mudanças
 
+## 0.2.0 — 13/12/2026
+
+### Novo
+- **11 apps nativos:** Arquivos, Notas (com notas fixadas na área de
+  trabalho), Calculadora (básica, científica e programador), Relógio
+  (cronômetro e temporizador), Paint, Imagens, Hex, Archive (tar/gzip),
+  Logs, Dispositivos e Manual (documentação offline).
+- **Busca:** o Executar (Alt+F2) também acha arquivos e abre cada um no app
+  associado.
+- **Pincel:**
+  - kit de widgets (`ui.c`), diálogos e abrir/salvar;
+  - área de transferência, arrastar e soltar, associação de extensões;
+  - `fs.c`, `zip.c` (DEFLATE/gzip) e `img.c` (PNG/PNM/BMP).
+- Menu do Pytin com abas Favoritos e Aplicativos (por categoria).
+- `/bin/toca-sonda`: diagnóstico reproduzível do TipOS, também usado pelo
+  app Logs.
+- Kernel (branch `kernel/tmpfs-diretorios`):
+  - `getdents` de `/etc` e `/tmp`;
+  - subpastas no `/tmp`;
+  - `rename`, `renameat2`, `rmdir`, `unlinkat(AT_REMOVEDIR)`.
+- 12 ícones novos.
+
+### Corrigido
+- Diálogo aberto por outro diálogo não aparecia na tela.
+- Renomear perdia a primeira tecla (agora o texto vem selecionado).
+- `toca notifica` virou o binário `toca-notifica`. Com o `fork`
+  compartilhado do OvsbK, o modo antigo sobrescrevia o desktop.
+
+### Testes
+- `tests/qemu_apps.py` e `tests/qemu_apps2.py` rodam os apps no TipOS real.
+- 61 verificações no host (antes eram 41).
+
 ## 0.1.1 — 12/12/2026
 
 ### Corrigido

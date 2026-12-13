@@ -83,6 +83,43 @@ próprio `/bin/toca` foi testado e derrubou o desktop: a segunda cópia
 carregou no mesmo endereço fixo e sobrescreveu a memória do Toca em
 execução. O lançador também se recusa a abrir `/bin/toca` de novo.
 
+## Apps nativos e kit de UI (0.2)
+
+Os apps ficam em `src/apps/` e rodam dentro do processo do Toca, como
+janelas "internas" (`Interno`, em `apps.c`).
+
+**Por que no mesmo processo.** No OvsbK:
+
+- todo binário tem endereço fixo;
+- o `fork` compartilha a memória;
+- só uma cópia de cada programa roda por vez.
+
+Por isso, um processo por app gastaria um slot de endereço e uma conexão
+X por app, sem ganhar isolamento.
+
+**Como cada janela funciona:**
+
+1. Cada app define `quadro(in, ui)`.
+2. `ui_executa` roda o quadro a cada evento, com widgets em modo imediato
+   (`ui.c`).
+3. Se houver diálogo, ele vem por cima e bloqueia o app.
+4. O quadro novo é comparado com o anterior, e só o retângulo que mudou
+   vai para o X (`envia_diferenca`).
+
+**Peças compartilhadas:**
+
+- `fs.c`: arquivos, com os limites do TipOS;
+- `assoc.c`: extensão → app;
+- `zip.c`: DEFLATE e gzip;
+- `img.c`: PNG, PNM e BMP;
+- área de transferência e arrastar e soltar, em `ui.c`.
+
+**Busca.** O Executar (Alt+F2) indexa o initramfs uma vez, cerca de 290
+itens. O `/tmp` é relido a cada abertura.
+
+O Manual embute `docs/manual/*.md` e `docs/PINCEL.md`, gerados em
+`build/manual.c` por `tools/gerar_manual.py`.
+
 ## Memória
 
 - `aloca.c` substitui o malloc da libc: blocos pequenos e médios vêm do

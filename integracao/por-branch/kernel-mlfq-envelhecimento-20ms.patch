@@ -1,0 +1,18 @@
+diff --git a/OvsbK/src/kernel/process.rs b/OvsbK/src/kernel/process.rs
+index 86e8938..932216a 100644
+--- a/OvsbK/src/kernel/process.rs
++++ b/OvsbK/src/kernel/process.rs
+@@ -1279,7 +1279,12 @@ unsafe fn restore_linux_frame(pcb: *mut PCB) {
+ /// envelhece de volta pro 0. Pensado pro alvo de 10 MHz: escolha em
+ /// uma passada O(n) só, sem ordenar fila.
+ pub const SCHED_LEVELS: u8 = 3;
+-const SCHED_AGING_MS: u64 = 1000;
++/// Envelhecimento: quem não roda há este tempo volta ao nível 0.
++/// 20 ms (era 1000, 2026-12-12): o X, rebaixado por processar imagens
++/// grandes, ficava até 1 s parado atrás dos processos que só esperam
++/// E/S (eles "rodam pouco" e sobem ao nível 0). Com 1 s, o socket do
++/// Toca Desktop rendia ~130 KB/s e o papel de parede levava 24 s.
++const SCHED_AGING_MS: u64 = 20;
+ 
+ fn sched_slice_ms(prio: u8) -> u64 {
+     10 << core::cmp::min(prio, SCHED_LEVELS - 1) as u32

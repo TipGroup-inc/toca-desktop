@@ -1,0 +1,71 @@
+diff --git a/OvsbK/src/kernel/process.rs b/OvsbK/src/kernel/process.rs
+index 86e8938..b47a5ad 100644
+--- a/OvsbK/src/kernel/process.rs
++++ b/OvsbK/src/kernel/process.rs
+@@ -153,6 +153,13 @@ pub const STACK_SIZE: usize = 4096;
+ /// PCB: descritor de processo.
+ pub struct PCB {
+     pub pid: usize,
++    /// Estado FPU/SSE do processo (FXSAVE, 512 bytes alinhados em 16;
++    /// 528 p/ caber o alinhamento em runtime). Sem isto, um processo
++    /// que usava XMM (o memcpy do musl usa) tinha os registradores
++    /// sobrescritos por outro na troca de contexto — GPF em movups
++    /// com ponteiro corrompido (Toca Desktop, 2026-12-12).
++    pub fpu: [u8; 528],
++    pub fpu_ok: bool,
+     pub ppid: usize,
+     /// Thread-group id (getpid): = pid p/ processo normal; p/ thread
+     /// (clone CLONE_THREAD) = pid do lider do grupo. O ORRA tem um so
+@@ -1256,6 +1263,35 @@ unsafe fn save_linux_frame(pcb: *mut PCB) {
+     (*pcb).linux_user_rsp = crate::syscall::linux_user_rsp();
+ }
+ 
++/// Endereço alinhado em 16 da área FXSAVE do PCB.
++unsafe fn fpu_area(pcb: *mut PCB) -> *mut u8 {
++    let base = core::ptr::addr_of_mut!((*pcb).fpu) as usize;
++    ((base + 15) & !15) as *mut u8
++}
++
++/// Salva FPU/SSE (x87 + XMM0-15 + MXCSR) do processo que sai da CPU.
++unsafe fn fpu_save(pcb: *mut PCB) {
++    if pcb.is_null() {
++        return;
++    }
++    core::arch::asm!("fxsave64 [{0}]", in(reg) fpu_area(pcb), options(nostack, preserves_flags));
++    (*pcb).fpu_ok = true;
++}
++
++/// Restaura FPU/SSE do processo que entra. Processo novo (nunca salvo)
++/// recebe o estado padrão: FCW 0x037F e MXCSR 0x1F80 (exceções mascaradas).
++unsafe fn fpu_restore(pcb: *mut PCB) {
++    if pcb.is_null() {
++        return;
++    }
++    if (*pcb).fpu_ok {
++        core::arch::asm!("fxrstor64 [{0}]", in(reg) fpu_area(pcb), options(nostack, preserves_flags));
++    } else {
++        let mxcsr: u32 = 0x1F80;
++        core::arch::asm!("fninit", "ldmxcsr [{0}]", in(reg) &mxcsr, options(nostack));
++    }
++}
++
+ /// Restaura o frame da syscall Linux (estaticos globais) a partir do
+ /// PCB do processo dado. O escalonador chama isto ao trocar PARA um
+ /// processo, antes do context switch, para que ele retome a syscall
+@@ -1466,6 +1502,7 @@ pub unsafe fn scheduler() {
+     if next.is_null() {
+         return; // só o atual está Running; permanece em idle
+     }
++    // aplica o envelhecimento (sem a penalidade de E/S, que é só da escolha)
+     (*next).prio = next_prio; // aplica o envelhecimento
+     (*next).last_run_ms = now;
+ 
+@@ -1479,6 +1516,8 @@ pub unsafe fn scheduler() {
+     unsafe {
+         save_linux_frame(cur_pcb);
+         restore_linux_frame(next);
++        fpu_save(cur_pcb);
++        fpu_restore(next);
+     }
+ 
+     // Verificacao GLOBAL dos snapshots (2026-12-04): a cada troca, confere

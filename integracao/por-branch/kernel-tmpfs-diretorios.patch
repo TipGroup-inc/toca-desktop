@@ -1,0 +1,296 @@
+diff --git a/OvsbK/src/compat/linux/syscalls.rs b/OvsbK/src/compat/linux/syscalls.rs
+index 577c43d..823b464 100644
+--- a/OvsbK/src/compat/linux/syscalls.rs
++++ b/OvsbK/src/compat/linux/syscalls.rs
+@@ -443,6 +443,13 @@ fn resolve_path(path: &str, follow: bool) -> VfsNode {
+         "/home/user" => VfsNode::Dir(33),
+         "/home/user/.fvwm" => VfsNode::Dir(34),
+         "/tmp" => VfsNode::Dir(18),
++        // Subdiretórios do /tmp criados por mkdir (2026-12-13): Dir(64 + i).
++        _ if s.len() > 5
++            && s.starts_with("/tmp/")
++            && crate::tmpfs::tmp_dir_index(&s.as_bytes()[5..]).is_some() =>
++        {
++            VfsNode::Dir(64 + crate::tmpfs::tmp_dir_index(&s.as_bytes()[5..]).unwrap_or(0) as u8)
++        }
+         "/dev/dri" => VfsNode::Dir(19),
+         // /sys minimo (Fase 7, libdrm).
+         "/sys" => VfsNode::Dir(20),
+@@ -744,7 +751,16 @@ fn dir_entries(
+         // imediatos (arquivos e subdiretorios) varrendo o initramfs.
+         // Sem isso, o getdents do xkbcomp e do X nestes diretorios
+         // voltava vazio.
+-        5..=17 | 29..=34 => {
++        // /tmp e seus subdiretórios: vêm do tmpfs (antes listavam vazio).
++        18 | 64..=71 => {
++            let prefixo: &[u8] = if dir == 18 { b"" } else { crate::tmpfs::tmp_dir_name(dir as usize - 64) };
++            n = crate::tmpfs::tmp_entradas(prefixo, names, types);
++            for i in 0..n {
++                inos[i] = 900 + i as u64;
++            }
++        }
++        // /etc também é FHS do initramfs (antes ficava de fora e listava vazio).
++        4 | 5..=17 | 29..=34 => {
+             let prefix = dir_path(dir);
+             let mut seen: [&'static str; 64] = [""; 64];
+             let mut nseen = 0usize;
+@@ -1158,6 +1174,18 @@ fn do_openat(dirfd: usize, path_addr: usize, flags: usize) -> u64 {
+     // /tmp/ e gravavel (tmpfs em RAM): o X server cria o lock
+     // /tmp/.tX0-lock e o diretorio de socket /tmp/.X11-unix/.
+     if path.as_bytes().first() == Some(&b'/') && path.starts_with("/tmp/") {
++        // Subdiretório do /tmp (mkdir): abre como FD_DIR para o getdents
++        // listar o conteúdo (2026-12-13). Antes caía no open_tmp e dava
++        // ENOTDIR.
++        if let Some(i) = crate::tmpfs::tmp_dir_index(path[5..].trim_end_matches('/').as_bytes()) {
++            if flags & O_ACCMODE != 0 {
++                return errno(-21); // EISDIR
++            }
++            return match unsafe { process::fd_alloc(process::FD_DIR as u8, (64 + i) as u16) } {
++                Some(fd) => fd as u64,
++                None => errno(-24),
++            };
++        }
+         return open_tmp(&path[5..], flags);
+     }
+     if path == "/tmp" {
+@@ -3659,6 +3687,22 @@ pub fn linux_syscall_dispatch(
+                 errno(-2) // ENOENT
+             }
+         }
++        82 => tmp_rename_caminhos(a1, a2),                 // rename
++        264 | 316 => tmp_rename_caminhos(a2, a4),          // renameat / renameat2 (dirfd = AT_FDCWD)
++        84 => {
++            // rmdir(path): só no /tmp; fora dele o FS é somente leitura.
++            let p = match syscall::user_path_str(a1) {
++                Some(p) => p,
++                None => return errno(-14),
++            };
++            match p.strip_prefix("/tmp/") {
++                Some(nome) => {
++                    let r = crate::tmpfs::tmp_rmdir(nome.trim_end_matches('/').as_bytes());
++                    if r < 0 { errno(r as i64) } else { 0 }
++                }
++                None => errno(-30),
++            }
++        }
+         87 => {
+             // unlink(path). Em /tmp/ remove do tmpfs; fora, EROFS.
+             let p = match syscall::user_path_str(a1) {
+@@ -3681,6 +3725,16 @@ pub fn linux_syscall_dispatch(
+                 Some(p) => p,
+                 None => return errno(-14),
+             };
++            // AT_REMOVEDIR (0x200): o rm -r do BusyBox remove pastas assim.
++            if a3 & 0x200 != 0 {
++                return match p.strip_prefix("/tmp/") {
++                    Some(nome) => {
++                        let r = crate::tmpfs::tmp_rmdir(nome.trim_end_matches('/').as_bytes());
++                        if r < 0 { errno(r as i64) } else { 0 }
++                    }
++                    None => errno(-30),
++                };
++            }
+             if let Some(name) = p.strip_prefix("/tmp/") {
+                 if crate::tmpfs::tmp_unlink(name.as_bytes()) {
+                     0
+@@ -3708,3 +3762,33 @@ pub fn linux_syscall_dispatch(
+         }
+     }
+ }
++
++
++/// rename/renameat no /tmp (2026-12-13, Toca). Os dois caminhos precisam
++/// estar no /tmp: fora dele o FS é somente leitura (EROFS) e entre os dois
++/// lados seria EXDEV.
++fn tmp_rename_caminhos(velho: usize, novo: usize) -> u64 {
++    let a = match syscall::user_path_str(velho) {
++        Some(p) => p,
++        None => return errno(-14),
++    };
++    let mut buf = [0u8; 128];
++    let ab = a.as_bytes();
++    if ab.len() > buf.len() {
++        return errno(-36);
++    }
++    buf[..ab.len()].copy_from_slice(ab);
++    let a = unsafe { core::str::from_utf8_unchecked(&buf[..ab.len()]) };
++    let b = match syscall::user_path_str(novo) {
++        Some(p) => p,
++        None => return errno(-14),
++    };
++    match (a.strip_prefix("/tmp/"), b.strip_prefix("/tmp/")) {
++        (Some(x), Some(y)) => {
++            let r = crate::tmpfs::tmp_rename(x.trim_end_matches('/').as_bytes(), y.trim_end_matches('/').as_bytes());
++            if r < 0 { errno(r as i64) } else { 0 }
++        }
++        (None, None) => errno(-30),
++        _ => errno(-18), // EXDEV
++    }
++}
+diff --git a/OvsbK/src/kernel/tmpfs.rs b/OvsbK/src/kernel/tmpfs.rs
+index 9e8da74..9d12cc5 100644
+--- a/OvsbK/src/kernel/tmpfs.rs
++++ b/OvsbK/src/kernel/tmpfs.rs
+@@ -284,3 +284,162 @@ pub fn tmp_list_names(out: &mut [u8]) -> usize {
+     }
+     n
+ }
++
++
++// --- Diretórios do /tmp para o getdents, rename e rmdir (2026-12-13, Toca) ---
++//
++// O tmpfs é plano: um arquivo em /tmp/dir/x é guardado com o nome "dir/x".
++// Até aqui o getdents de /tmp devolvia 0 entradas e não havia rename nem
++// rmdir — um gerenciador de arquivos não tinha como ver nem organizar o
++// único lugar gravável do sistema.
++
++/// Os nomes vivem em estáticos: dá para emprestá-los como &'static str
++/// enquanto a entrada existir (o getdents copia na hora).
++unsafe fn nome_estatico(ptr: *const u8, len: usize) -> &'static str {
++    core::str::from_utf8_unchecked(core::slice::from_raw_parts(ptr, len))
++}
++
++/// Índice do diretório `name` (sem "/tmp/") em TMP_DIRS.
++pub fn tmp_dir_index(name: &[u8]) -> Option<usize> {
++    if name.is_empty() || name.len() > TMP_MAX_NAME {
++        return None;
++    }
++    unsafe {
++        for (i, d) in TMP_DIRS.iter().enumerate() {
++            if d.used && d.name_len == name.len() && d.name[..name.len()] == *name {
++                return Some(i);
++            }
++        }
++    }
++    None
++}
++
++/// Nome do diretório `i` de TMP_DIRS (vazio se livre).
++pub fn tmp_dir_name(i: usize) -> &'static [u8] {
++    unsafe {
++        if i < TMP_MAX_DIRS && TMP_DIRS[i].used {
++            return core::slice::from_raw_parts(TMP_DIRS[i].name.as_ptr(), TMP_DIRS[i].name_len);
++        }
++    }
++    &[]
++}
++
++/// Filhos imediatos de `prefix` ("" = raiz do /tmp, "dir" = /tmp/dir):
++/// arquivos (tipo 8) e diretórios (tipo 4). Devolve quantos escreveu.
++pub fn tmp_entradas(prefix: &[u8], names: &mut [&'static str], types: &mut [u8]) -> usize {
++    let mut n = 0usize;
++    let pl = if prefix.is_empty() { 0 } else { prefix.len() + 1 };
++    unsafe {
++        let mut add = |ptr: *const u8, len: usize, is_dir: bool, n: &mut usize| {
++            if *n >= names.len() || len <= pl {
++                return;
++            }
++            let nome = core::slice::from_raw_parts(ptr, len);
++            if pl > 0 && (nome[..prefix.len()] != *prefix || nome[prefix.len()] != b'/') {
++                return;
++            }
++            let resto = &nome[pl..];
++            if resto.contains(&b'/') || resto.is_empty() {
++                return;
++            }
++            let s = nome_estatico(ptr.add(pl), len - pl);
++            for k in 0..*n {
++                if names[k] == s {
++                    return;
++                }
++            }
++            names[*n] = s;
++            types[*n] = if is_dir { 4 } else { 8 };
++            *n += 1;
++        };
++        for d in TMP_DIRS.iter() {
++            if d.used {
++                add(d.name.as_ptr(), d.name_len, true, &mut n);
++            }
++        }
++        for f in TMP_FILES.iter() {
++            if f.used {
++                add(f.name.as_ptr(), f.name_len, false, &mut n);
++            }
++        }
++    }
++    n
++}
++
++/// rename dentro do /tmp. Arquivo: troca o nome (substitui o destino se
++/// existir). Diretório: troca o nome dele e o prefixo dos arquivos de
++/// dentro. Retorna 0 ou -errno.
++pub fn tmp_rename(old: &[u8], new: &[u8]) -> isize {
++    if new.is_empty() || new.len() > TMP_MAX_NAME {
++        return -36; // ENAMETOOLONG
++    }
++    if old == new {
++        return 0;
++    }
++    if let Some(i) = tmp_lookup(old) {
++        if tmp_dir_index(new).is_some() {
++            return -21; // EISDIR
++        }
++        if let Some(j) = tmp_lookup(new) {
++            tmp_unlink(new);
++            let _ = j;
++        }
++        unsafe {
++            TMP_FILES[i].name[..new.len()].copy_from_slice(new);
++            TMP_FILES[i].name_len = new.len();
++        }
++        return 0;
++    }
++    if let Some(d) = tmp_dir_index(old) {
++        if tmp_lookup(new).is_some() || tmp_dir_index(new).is_some() {
++            return -17; // EEXIST
++        }
++        unsafe {
++            // confere antes se todos os nomes novos cabem
++            for f in TMP_FILES.iter() {
++                if f.used && f.name_len > old.len() && f.name[..old.len()] == *old && f.name[old.len()] == b'/' {
++                    if f.name_len - old.len() + new.len() > TMP_MAX_NAME {
++                        return -36;
++                    }
++                }
++            }
++            for f in TMP_FILES.iter_mut() {
++                if f.used && f.name_len > old.len() && f.name[..old.len()] == *old && f.name[old.len()] == b'/' {
++                    let mut tmp = [0u8; TMP_MAX_NAME];
++                    let resto = f.name_len - old.len();
++                    tmp[..new.len()].copy_from_slice(new);
++                    tmp[new.len()..new.len() + resto].copy_from_slice(&f.name[old.len()..f.name_len]);
++                    f.name_len = new.len() + resto;
++                    f.name[..f.name_len].copy_from_slice(&tmp[..f.name_len]);
++                }
++            }
++            TMP_DIRS[d].name[..new.len()].copy_from_slice(new);
++            TMP_DIRS[d].name_len = new.len();
++        }
++        return 0;
++    }
++    -2 // ENOENT
++}
++
++/// rmdir dentro do /tmp: só remove diretório vazio.
++pub fn tmp_rmdir(name: &[u8]) -> isize {
++    let d = match tmp_dir_index(name) {
++        Some(d) => d,
++        None => return if tmp_lookup(name).is_some() { -20 } else { -2 }, // ENOTDIR / ENOENT
++    };
++    unsafe {
++        for f in TMP_FILES.iter() {
++            if f.used && f.name_len > name.len() && f.name[..name.len()] == *name && f.name[name.len()] == b'/' {
++                return -39; // ENOTEMPTY
++            }
++        }
++        for o in TMP_DIRS.iter() {
++            if o.used && o.name_len > name.len() && o.name[..name.len()] == *name && o.name[name.len()] == b'/' {
++                return -39;
++            }
++        }
++        TMP_DIRS[d].used = false;
++        TMP_DIRS[d].name_len = 0;
++    }
++    0
++}

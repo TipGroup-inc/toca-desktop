@@ -1,0 +1,13 @@
+diff --git a/OvsbK/iso/boot/grub/grub.cfg b/OvsbK/iso/boot/grub/grub.cfg
+index 74efd94..35474bc 100644
+--- a/OvsbK/iso/boot/grub/grub.cfg
++++ b/OvsbK/iso/boot/grub/grub.cfg
+@@ -1,5 +1,6 @@
+-/* moe moe kyun <3 ~ GRUB do OvsbK (kernel Rust) dentro do TipOS! */
+-/* O kernel.elf é copiado pra cá pelo `make iso` da raiz, hihi~ */
++# moe moe kyun <3 ~ GRUB do OvsbK (kernel Rust) dentro do TipOS!
++# (comentario do GRUB e com '#': o /* */ antigo dava "syntax error" no boot)
++# O kernel.elf é copiado pra cá pelo `make iso` da raiz, hihi~
+ set timeout=0
+ set default=0
+ menuentry "TipOS ~ OvsbK Rust kernel (moe moe)" {

@@ -1,8 +1,8 @@
 # Pedido de merge para o TipOS-staging (texto pronto)
 
 Quem tiver acesso ao GitHub do TipGroup pode abrir este PR. Os patches
-estão em `integracao/tipos-toca.patch` (aplicam limpo no commit
-`b0688b0`). Branch sugerido: `core-memoria/<número-do-card>-toca-desktop`.
+estão em `integracao/tipos-toca-experimental.patch` (aplicam limpo no commit
+`c85b528`). Branch sugerido: `core-memoria/<número-do-card>-toca-desktop`.
 O card no board ainda precisa ser criado pelo time.
 
 Antes de abrir, volte o `/etc/init` do patch para `xstart`: o binário do

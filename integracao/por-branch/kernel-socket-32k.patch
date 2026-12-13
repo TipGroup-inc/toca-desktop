@@ -1,0 +1,121 @@
+diff --git a/OvsbK/src/kernel/socket.rs b/OvsbK/src/kernel/socket.rs
+index 323913d..e823de0 100644
+--- a/OvsbK/src/kernel/socket.rs
++++ b/OvsbK/src/kernel/socket.rs
+@@ -20,14 +20,19 @@
+ use spin::Mutex;
+ 
+ const MAX_ENDPOINTS: usize = 64;
+-const BUF_SIZE: usize = 4096;
++/// Buffer por endpoint. 32 KB (era 4 KB, 2026-12-12): com 4 KB cada
++/// imagem grande (PutImage/GetImage do Toca Desktop) virava centenas de
++/// trocas de contexto entre cliente e X — ~130 KB/s, 24 s para subir um
++/// papel de parede 1024x768. Os pedidos de 4 KB do X continuam iguais.
++const BUF_SIZE: usize = 32768;
++/// Máximo que uma leitura/escrita de socket move por chamada.
++pub const SOCK_IO_MAX: usize = BUF_SIZE - 1;
+ const MAX_PATH: usize = 64;
+ /// Fila de accept por ouvinte. 16 (era 4): o desktop conecta varios
+ /// clientes quase ao mesmo tempo (fvwm + modulos + st) e com 4 a
+ /// 5a conexao ja era recusada (ECONNREFUSED) antes do X aceitar.
+ const MAX_PENDING: usize = 16;
+ 
+-#[derive(Clone, Copy)]
+ struct Endpoint {
+     used: bool,
+     /// Quantidade de fds referenciando este endpoint (dup compartilha).
+@@ -61,6 +66,23 @@ impl Endpoint {
+         }
+     }
+ 
++    /// Zera o endpoint SEM montar um `Endpoint` temporário: com o buffer
++    /// de 32 KB, `*ep = Endpoint::empty()` podia criar a cópia na stack
++    /// de kernel (8 KB) e estourá-la. O conteúdo de `buf` não importa
++    /// (head == tail == 0).
++    fn reset(&mut self) {
++        self.used = false;
++        self.refs = 0;
++        self.listener = false;
++        self.path = [0; MAX_PATH];
++        self.path_len = 0;
++        self.peer = None;
++        self.head = 0;
++        self.tail = 0;
++        self.pending = [0; MAX_PENDING];
++        self.pending_count = 0;
++    }
++
+     fn available(&self) -> usize {
+         (self.head + BUF_SIZE - self.tail) % BUF_SIZE
+     }
+@@ -70,7 +92,7 @@ impl Endpoint {
+     }
+ }
+ 
+-static ENDPOINTS: Mutex<[Endpoint; MAX_ENDPOINTS]> = Mutex::new([Endpoint::empty(); MAX_ENDPOINTS]);
++static ENDPOINTS: Mutex<[Endpoint; MAX_ENDPOINTS]> = Mutex::new([const { Endpoint::empty() }; MAX_ENDPOINTS]);
+ 
+ fn path_eq(a: &[u8], b: &[u8]) -> bool {
+     a.len() == b.len() && a.iter().zip(b.iter()).all(|(x, y)| x == y)
+@@ -81,7 +103,7 @@ pub fn create() -> Option<usize> {
+     let mut eps = ENDPOINTS.lock();
+     for (i, ep) in eps.iter_mut().enumerate() {
+         if !ep.used {
+-            *ep = Endpoint::empty();
++            ep.reset();
+             ep.used = true;
+             ep.refs = 1;
+             return Some(i);
+@@ -114,7 +136,7 @@ pub fn destroy(idx: usize) {
+             eps[peer].peer = None;
+         }
+     }
+-    eps[idx] = Endpoint::empty();
++    eps[idx].reset();
+ }
+ 
+ /// Registra um caminho num endpoint (bind). False se o caminho ja
+@@ -163,7 +185,7 @@ pub fn connect(path: &[u8]) -> Option<usize> {
+     let mut server = None;
+     for (i, ep) in eps.iter_mut().enumerate() {
+         if !ep.used {
+-            *ep = Endpoint::empty();
++            ep.reset();
+             ep.used = true;
+             ep.refs = 1;
+             server = Some(i);
+@@ -175,7 +197,7 @@ pub fn connect(path: &[u8]) -> Option<usize> {
+     // do servidor; o cliente completa o par em `finish_connect`.
+     let pc = eps[listener].pending_count;
+     if pc >= MAX_PENDING {
+-        eps[server] = Endpoint::empty();
++        eps[server].reset();
+         return None;
+     }
+     eps[listener].pending[pc] = server;
+diff --git a/OvsbK/src/kernel/syscall.rs b/OvsbK/src/kernel/syscall.rs
+index 1cae155..a93337c 100644
+--- a/OvsbK/src/kernel/syscall.rs
++++ b/OvsbK/src/kernel/syscall.rs
+@@ -464,7 +464,7 @@ pub(crate) fn do_write(fd: usize, buf_addr: usize, count: usize) -> usize {
+                 return errno(-14);
+             }
+             let data = unsafe {
+-                core::slice::from_raw_parts(buf_addr as *const u8, core::cmp::min(count, 4096))
++                core::slice::from_raw_parts(buf_addr as *const u8, core::cmp::min(count, crate::socket::SOCK_IO_MAX))
+             };
+             // ONLCR (saida do pty slave): o ash escreve "\n" e o st
+             // (emulador de terminal) interpreta LF so como "desce
+@@ -742,6 +742,12 @@ pub(crate) fn do_read(fd: usize, buf_addr: usize, count: usize) -> usize {
+                 // recvmsg de um cliente ocioso e nunca aceitava o
+                 // proximo (st) — 2026-12-04.
+                 let nonblock = entry.spare & process::FD_NONBLOCK != 0;
++                // Socket lê até SOCK_IO_MAX (o buffer do endpoint), não
++                // só 4 KB: menos voltas pelo escalonador por imagem.
++                let max = core::cmp::min(count, crate::socket::SOCK_IO_MAX);
++                if !user_range_ok(buf_addr, max) {
++                    return errno(-14);
++                }
+                 loop {
+                     // Le direto p/ o buffer do usuario (validado na
+                     // entrada do do_read): o `tmp = [0u8; 4096]` antigo

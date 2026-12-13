@@ -1,7 +1,7 @@
 # Especificação das mudanças no TipOS
 
-Base: `TipGroup-inc/TipOS-staging`, commit `b0688b0` (v0.7.6.0, kernel
-OvsbK). O diff completo está em `integracao/tipos-toca.patch` (aplica
+Base: `TipGroup-inc/TipOS-staging`, commit `c85b528` (v0.7.6.0, kernel
+OvsbK). O diff completo está em `integracao/tipos-toca-experimental.patch` (aplica
 limpo com `git apply`).
 
 **Resumo:** 10 arquivos alterados e 1 novo (`userland-tipos/shell/splash.h`,
@@ -175,6 +175,46 @@ QEMU, onde `POWER_OFF` encerra a VM.
 
 ---
 
+## K6 — `tmpfs.rs` e `syscalls.rs`: diretórios no `/tmp` (etapa 2)
+
+Branch `kernel/tmpfs-diretorios`, em 2 commits (+244 linhas). Patch:
+`integracao/por-branch/kernel-tmpfs-diretorios.patch`.
+
+**Problemas.** Achados pela `toca-sonda`:
+
+- `getdents64` de `/etc` e `/tmp` voltava vazio;
+- `rename` e `rmdir` não existiam;
+- `opendir` numa subpasta do `/tmp` dava `ENOTDIR`.
+
+**Mudanças em `tmpfs.rs`:**
+
+- subpastas do `/tmp` viram `Dir(64 + i)`;
+- funções novas:
+  - `tmp_dir_index` e `tmp_dir_name`;
+  - `tmp_entradas`, que lista arquivos e pastas sob um prefixo;
+  - `tmp_rename`, que leva junto o conteúdo de uma pasta;
+  - `tmp_rmdir`, que recusa pasta não vazia com `ENOTEMPTY`.
+
+**Mudanças em `syscalls.rs`:**
+
+- `getdents64` de `/etc` e do `/tmp`, com subpastas;
+- `openat` devolve `FD_DIR` para pastas do `/tmp`;
+- syscalls novas:
+  - `rename` (82);
+  - `renameat` e `renameat2` (264/316, `dirfd = AT_FDCWD`);
+  - `rmdir` (84);
+  - `unlinkat` com `AT_REMOVEDIR`.
+- Erros:
+  - rename entre o `/tmp` e o resto dá `EXDEV`;
+  - fora do `/tmp` dá `EROFS`.
+
+**Limites que não mudaram.** No tmpfs, 16 entradas de até 64 KB cada.
+
+**Verificação.** A sonda passa em todos os casos de arquivo, inclusive
+`rmdir_nao_vazio_recusa`, `rename_pasta_leva_conteudo` e
+`rename_para_fora_recusa`. O app Arquivos cria, renomeia e move dentro
+do `/tmp` (`tests/qemu_apps.py`).
+
 ## B1 — `grub.cfg`
 O GRUB só aceita `#` como comentário. As duas linhas `/* ... */` viraram
 comentários `#`. Antes apareciam 4 linhas de `error: syntax error` a cada
@@ -185,10 +225,14 @@ boot.
   `toca-notifica.elf`. Se não existirem, gera um stub vazio, como já faz
   com os outros arquivos do overlay. Exporta `TIPOS_TOCA` e
   `TIPOS_TOCA_NOTIFICA` e adiciona `rerun-if-changed`.
-- **`initramfs.rs`:** duas entradas `InitFile`, `/bin/toca`
-  (`include_bytes!(env!("TIPOS_TOCA"))`) e `/bin/toca-notifica`.
-  Os binários são ET_EXEC estáticos musl em `0x28000000` e `0x2A000000`,
-  faixas livres no mapa atual.
+- **`initramfs.rs`:** três entradas `InitFile`:
+  - `/bin/toca` (`include_bytes!(env!("TIPOS_TOCA"))`);
+  - `/bin/toca-notifica`;
+  - `/bin/toca-sonda` (etapa 2).
+
+  Os binários são ET_EXEC estáticos musl em `0x28000000`, `0x2A000000` e
+  `0x2B000000`, faixas livres no mapa atual. A faixa `0x2B`–`0x2F` fica
+  reservada ao Toca. O port do fvwm3 usa `0x21000000`–`0x27FFFFFF`.
 
 ## U1/U2 — tipsh
 - **Comando novo `tocastart`:** mesma sessão órfã do `xstart`. Sobe o
@@ -217,4 +261,4 @@ boot.
 | Boot padrão `xstart` com K1–K5 | fvwm + FvwmPager + st sobem; sem `EXC vec` nem panic |
 | `tests/qemu_interacao.py` (repo do Toca), mouse e teclado pelo monitor do QEMU | 13 verificações OK em 19 passos de interação, incluindo desligar a VM por `reboot(2)` |
 | Testes do host do Toca (`make testes`) | 49/49 |
-| `git apply --check` num clone limpo de `b0688b0` | aplica sem conflito |
+| `git apply --check` num clone limpo de `c85b528` | aplica sem conflito |

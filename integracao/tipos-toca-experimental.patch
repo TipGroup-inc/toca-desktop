@@ -1,11 +1,11 @@
 diff --git a/OvsbK/build.rs b/OvsbK/build.rs
-index ff19d2a..683d18b 100644
+index 60564f1..33923b7 100644
 --- a/OvsbK/build.rs
 +++ b/OvsbK/build.rs
-@@ -166,13 +166,20 @@ fn main() {
-     // futextest: teste da fila de espera do futex + timeout.
-     let futextest =
-         pick_file(&[&tipos_root.join("build/futextest.elf")], &out_dir, "build/futextest.elf");
+@@ -170,6 +170,16 @@ fn main() {
+     let jvm = pick_file(&[&tipos_root.join("build/jvm.elf")], &out_dir, "build/jvm.elf");
+     // modules: jimage com o java.base (gerado por scripts/make-jimage.py).
+     let modules = pick_file(&[&tipos_root.join("build/modules")], &out_dir, "build/modules");
 +    // toca: desktop nativo do TipOS (repo toca-desktop, `make tipos`).
 +    // Sem ele, /bin/toca fica vazio e o `tocastart` avisa e não sobe.
 +    let toca = pick_file(&[&tipos_root.join("build/toca.elf")], &out_dir, "build/toca.elf");
@@ -13,14 +13,18 @@ index ff19d2a..683d18b 100644
 +    let toca_notifica =
 +        pick_file(&[&tipos_root.join("build/toca-notifica.elf")], &out_dir, "build/toca-notifica.elf");
 +    println!("cargo:rustc-env=TIPOS_TOCA_NOTIFICA={}", toca_notifica.display());
++    let toca_sonda =
++        pick_file(&[&tipos_root.join("build/toca-sonda.elf")], &out_dir, "build/toca-sonda.elf");
++    println!("cargo:rustc-env=TIPOS_TOCA_SONDA={}", toca_sonda.display());
      println!("cargo:rustc-env=TIPOS_SHELL_DATA={}", shell_data.display());
      println!("cargo:rustc-env=TIPOS_FVWM_CONFIG={}", fvwm_config.display());
      println!("cargo:rustc-env=TIPOS_INIT={}", init_script.display());
-     println!("cargo:rustc-env=TIPOS_SIGTEST={}", sigtest.display());
-     println!("cargo:rustc-env=TIPOS_FUTEXTEST={}", futextest.display());
+@@ -178,7 +188,7 @@ fn main() {
+     println!("cargo:rustc-env=TIPOS_JVM={}", jvm.display());
+     println!("cargo:rustc-env=TIPOS_MODULES={}", modules.display());
      println!("cargo:rerun-if-env-changed=TIPOS_USERLAND");
--    for p in [&shell_data, &fvwm_config, &init_script, &sigtest, &futextest] {
-+    for p in [&shell_data, &fvwm_config, &init_script, &sigtest, &futextest, &toca, &toca_notifica] {
+-    for p in [&shell_data, &fvwm_config, &init_script, &sigtest, &futextest, &jvm, &modules] {
++    for p in [&shell_data, &fvwm_config, &init_script, &sigtest, &futextest, &jvm, &modules, &toca, &toca_notifica, &toca_sonda] {
          println!("cargo:rerun-if-changed={}", p.display());
      }
  }
@@ -37,17 +41,282 @@ index 74efd94..35474bc 100644
  set timeout=0
  set default=0
  menuentry "TipOS ~ OvsbK Rust kernel (moe moe)" {
+diff --git a/OvsbK/src/compat/linux/syscalls.rs b/OvsbK/src/compat/linux/syscalls.rs
+index 577c43d..36563b7 100644
+--- a/OvsbK/src/compat/linux/syscalls.rs
++++ b/OvsbK/src/compat/linux/syscalls.rs
+@@ -443,6 +443,13 @@ fn resolve_path(path: &str, follow: bool) -> VfsNode {
+         "/home/user" => VfsNode::Dir(33),
+         "/home/user/.fvwm" => VfsNode::Dir(34),
+         "/tmp" => VfsNode::Dir(18),
++        // Subdiretórios do /tmp criados por mkdir (2026-12-13): Dir(64 + i).
++        _ if s.len() > 5
++            && s.starts_with("/tmp/")
++            && crate::tmpfs::tmp_dir_index(&s.as_bytes()[5..]).is_some() =>
++        {
++            VfsNode::Dir(64 + crate::tmpfs::tmp_dir_index(&s.as_bytes()[5..]).unwrap_or(0) as u8)
++        }
+         "/dev/dri" => VfsNode::Dir(19),
+         // /sys minimo (Fase 7, libdrm).
+         "/sys" => VfsNode::Dir(20),
+@@ -744,7 +751,16 @@ fn dir_entries(
+         // imediatos (arquivos e subdiretorios) varrendo o initramfs.
+         // Sem isso, o getdents do xkbcomp e do X nestes diretorios
+         // voltava vazio.
+-        5..=17 | 29..=34 => {
++        // /tmp e seus subdiretórios: vêm do tmpfs (antes listavam vazio).
++        18 | 64..=71 => {
++            let prefixo: &[u8] = if dir == 18 { b"" } else { crate::tmpfs::tmp_dir_name(dir as usize - 64) };
++            n = crate::tmpfs::tmp_entradas(prefixo, names, types);
++            for i in 0..n {
++                inos[i] = 900 + i as u64;
++            }
++        }
++        // /etc também é FHS do initramfs (antes ficava de fora e listava vazio).
++        4 | 5..=17 | 29..=34 => {
+             let prefix = dir_path(dir);
+             let mut seen: [&'static str; 64] = [""; 64];
+             let mut nseen = 0usize;
+@@ -1158,6 +1174,18 @@ fn do_openat(dirfd: usize, path_addr: usize, flags: usize) -> u64 {
+     // /tmp/ e gravavel (tmpfs em RAM): o X server cria o lock
+     // /tmp/.tX0-lock e o diretorio de socket /tmp/.X11-unix/.
+     if path.as_bytes().first() == Some(&b'/') && path.starts_with("/tmp/") {
++        // Subdiretório do /tmp (mkdir): abre como FD_DIR para o getdents
++        // listar o conteúdo (2026-12-13). Antes caía no open_tmp e dava
++        // ENOTDIR.
++        if let Some(i) = crate::tmpfs::tmp_dir_index(path[5..].trim_end_matches('/').as_bytes()) {
++            if flags & O_ACCMODE != 0 {
++                return errno(-21); // EISDIR
++            }
++            return match unsafe { process::fd_alloc(process::FD_DIR as u8, (64 + i) as u16) } {
++                Some(fd) => fd as u64,
++                None => errno(-24),
++            };
++        }
+         return open_tmp(&path[5..], flags);
+     }
+     if path == "/tmp" {
+@@ -3207,7 +3235,7 @@ pub fn linux_syscall_dispatch(
+             }
+             0
+         }
+-        169 => 0, // reboot (ignorado — sem permissao)
++        169 => linux_reboot(a1, a2, a3), // reboot(2): desligar/reiniciar (Toca Desktop)
+         186 => process::current_pid() as u64, // gettid (= pid, single-thread)
+         187 => 0, // readahead
+         188 => 0, // setxattr (ignorado)
+@@ -3659,6 +3687,22 @@ pub fn linux_syscall_dispatch(
+                 errno(-2) // ENOENT
+             }
+         }
++        82 => tmp_rename_caminhos(a1, a2),                 // rename
++        264 | 316 => tmp_rename_caminhos(a2, a4),          // renameat / renameat2 (dirfd = AT_FDCWD)
++        84 => {
++            // rmdir(path): só no /tmp; fora dele o FS é somente leitura.
++            let p = match syscall::user_path_str(a1) {
++                Some(p) => p,
++                None => return errno(-14),
++            };
++            match p.strip_prefix("/tmp/") {
++                Some(nome) => {
++                    let r = crate::tmpfs::tmp_rmdir(nome.trim_end_matches('/').as_bytes());
++                    if r < 0 { errno(r as i64) } else { 0 }
++                }
++                None => errno(-30),
++            }
++        }
+         87 => {
+             // unlink(path). Em /tmp/ remove do tmpfs; fora, EROFS.
+             let p = match syscall::user_path_str(a1) {
+@@ -3681,6 +3725,16 @@ pub fn linux_syscall_dispatch(
+                 Some(p) => p,
+                 None => return errno(-14),
+             };
++            // AT_REMOVEDIR (0x200): o rm -r do BusyBox remove pastas assim.
++            if a3 & 0x200 != 0 {
++                return match p.strip_prefix("/tmp/") {
++                    Some(nome) => {
++                        let r = crate::tmpfs::tmp_rmdir(nome.trim_end_matches('/').as_bytes());
++                        if r < 0 { errno(r as i64) } else { 0 }
++                    }
++                    None => errno(-30),
++                };
++            }
+             if let Some(name) = p.strip_prefix("/tmp/") {
+                 if crate::tmpfs::tmp_unlink(name.as_bytes()) {
+                     0
+@@ -3708,3 +3762,74 @@ pub fn linux_syscall_dispatch(
+         }
+     }
+ }
++
++
++/// reboot(2) com os números mágicos do Linux (2026-12-12, Toca Desktop).
++/// POWER_OFF: ACPI soft-off nas portas do QEMU (0x604), Bochs/QEMU antigo
++/// (0xB004) e VirtualBox (0x4004). RESTART: pulso de reset pelo
++/// controlador de teclado (0x64 <- 0xFE); se não reiniciar, triple fault.
++/// O TipOS é monousuário: não há CAP_SYS_BOOT para conferir.
++fn linux_reboot(magic1: usize, magic2: usize, cmd: usize) -> u64 {
++    const MAGIC1: usize = 0xfee1dead;
++    const MAGIC2: [usize; 4] = [672274793, 85072278, 369367448, 537993216];
++    const CMD_RESTART: usize = 0x01234567;
++    const CMD_POWER_OFF: usize = 0x4321FEDC;
++    const CMD_HALT: usize = 0xCDEF0123;
++    if (magic1 & 0xffff_ffff) != MAGIC1 || !MAGIC2.contains(&(magic2 & 0xffff_ffff)) {
++        return errno(-22);
++    }
++    let cmd = cmd & 0xffff_ffff;
++    unsafe {
++        match cmd {
++            CMD_POWER_OFF | CMD_HALT => {
++                crate::serial_write_str("reboot(2): desligando, tchau~ <3\n");
++                core::arch::asm!("out dx, ax", in("dx") 0x604u16, in("ax") 0x2000u16, options(nomem, nostack));
++                core::arch::asm!("out dx, ax", in("dx") 0xB004u16, in("ax") 0x2000u16, options(nomem, nostack));
++                core::arch::asm!("out dx, ax", in("dx") 0x4004u16, in("ax") 0x3400u16, options(nomem, nostack));
++                loop {
++                    core::arch::asm!("cli", "hlt", options(nomem, nostack));
++                }
++            }
++            CMD_RESTART => {
++                crate::serial_write_str("reboot(2): reiniciando, kyun~\n");
++                core::arch::asm!("out dx, al", in("dx") 0x64u16, in("al") 0xFEu8, options(nomem, nostack));
++                // sem reset do 8042: IDT vazia + interrupção = triple fault
++                let idt_vazia: [u16; 5] = [0; 5];
++                core::arch::asm!("lidt [{0}]", "int3", in(reg) idt_vazia.as_ptr(), options(nostack));
++                loop {
++                    core::arch::asm!("cli", "hlt", options(nomem, nostack));
++                }
++            }
++            _ => errno(-22),
++        }
++    }
++}
++
++/// rename/renameat no /tmp (2026-12-13, Toca). Os dois caminhos precisam
++/// estar no /tmp: fora dele o FS é somente leitura (EROFS) e entre os dois
++/// lados seria EXDEV.
++fn tmp_rename_caminhos(velho: usize, novo: usize) -> u64 {
++    let a = match syscall::user_path_str(velho) {
++        Some(p) => p,
++        None => return errno(-14),
++    };
++    let mut buf = [0u8; 128];
++    let ab = a.as_bytes();
++    if ab.len() > buf.len() {
++        return errno(-36);
++    }
++    buf[..ab.len()].copy_from_slice(ab);
++    let a = unsafe { core::str::from_utf8_unchecked(&buf[..ab.len()]) };
++    let b = match syscall::user_path_str(novo) {
++        Some(p) => p,
++        None => return errno(-14),
++    };
++    match (a.strip_prefix("/tmp/"), b.strip_prefix("/tmp/")) {
++        (Some(x), Some(y)) => {
++            let r = crate::tmpfs::tmp_rename(x.trim_end_matches('/').as_bytes(), y.trim_end_matches('/').as_bytes());
++            if r < 0 { errno(r as i64) } else { 0 }
++        }
++        (None, None) => errno(-30),
++        _ => errno(-18), // EXDEV
++    }
++}
+diff --git a/OvsbK/src/kernel/anon.rs b/OvsbK/src/kernel/anon.rs
+index 5d4f900..78ef6bd 100644
+--- a/OvsbK/src/kernel/anon.rs
++++ b/OvsbK/src/kernel/anon.rs
+@@ -43,6 +43,9 @@ struct Block {
+     addr: usize,
+     size: usize,
+     used: bool,
++    /// Tamanho pedido no último alloc (o bloco reusado pode ser maior):
++    /// é com ele que o munmap decide se cobriu tudo.
++    req: usize,
+     /// Quantos donos usam o bloco. O brk e herdado no fork: pai e filho
+     /// apontam pro MESMO bloco, e so libera quando o ultimo sair.
+     refs: u16,
+@@ -59,6 +62,7 @@ static INNER: Mutex<Inner> = Mutex::new(Inner {
+         addr: 0,
+         size: 0,
+         used: false,
++        req: 0,
+         refs: 0,
+     }; MAX_BLOCKS],
+ });
+@@ -122,6 +126,7 @@ fn alloc_inner(size: usize, zero: bool) -> usize {
+         if !b.used && b.size >= size && b.addr != 0 {
+             b.used = true;
+             b.refs = 1;
++            b.req = size;
+             // O Linux garante mmap anonimo ZERADO; sem isso, structs
+             // alocadas via mmap/brk chegam com lixo e o X (e o musl)
+             // batem em asserts que compilam para `hlt` (bug 2026-12-04:
+@@ -156,6 +161,7 @@ fn alloc_inner(size: usize, zero: bool) -> usize {
+         if b.addr == 0 && !b.used {
+             b.addr = addr;
+             b.size = size;
++            b.req = size;
+             b.used = true;
+             b.refs = 1;
+             return addr;
+@@ -243,6 +249,47 @@ pub fn free(addr: usize) -> bool {
+     false
+ }
+ 
++/// munmap(addr, len): só libera se a faixa cobre o bloco INTEIRO.
++/// Um munmap parcial que começa no início do bloco (alocadores que
++/// mapeiam a mais e devolvem pedaços para alinhar — o malloc do Zig faz
++/// isso) liberava o bloco todo: a parte ainda em uso voltava para a arena
++/// e era entregue a outra alocação (memória sobreposta, GPF no Toca
++/// Desktop, 2026-12-12). Parcial agora é ignorado (vaza até o exit, que
++/// devolve tudo pelo bitset). Retorna true se liberou.
++pub fn free_range(addr: usize, len: usize) -> bool {
++    if addr == 0 {
++        return false;
++    }
++    let len = align_up(len, PAGE);
++    let mut inner = INNER.lock();
++    for b in inner.blocks.iter_mut() {
++        if b.used && b.addr == addr {
++            if len < b.req {
++                return false;
++            }
++            b.refs = b.refs.saturating_sub(1);
++            if b.refs == 0 {
++                b.used = false;
++            }
++            return true;
++        }
++    }
++    false
++}
++
++/// true se `len` cobre o bloco usado que começa em `addr` (ou se não há
++/// bloco usado ali).
++pub fn block_covered(addr: usize, len: usize) -> bool {
++    let len = align_up(len, PAGE);
++    let inner = INNER.lock();
++    for b in inner.blocks.iter() {
++        if b.used && b.addr == addr {
++            return len >= b.req;
++        }
++    }
++    true
++}
++
+ /// Estatísticas da arena: (bump usado, bytes em blocos usados,
+ /// entradas de tabela usadas). Para diagnóstico de ENOMEM.
+ pub fn stats() -> (usize, usize, usize) {
 diff --git a/OvsbK/src/kernel/initramfs.rs b/OvsbK/src/kernel/initramfs.rs
-index 645c4f2..46e9b8a 100644
+index 659c57f..ff52de7 100644
 --- a/OvsbK/src/kernel/initramfs.rs
 +++ b/OvsbK/src/kernel/initramfs.rs
-@@ -29,6 +29,21 @@ pub static FILES: &[InitFile] = &[
+@@ -29,6 +29,27 @@ pub static FILES: &[InitFile] = &[
          path: "/bin/tipsh",
          data: include_bytes!(env!("TIPOS_SHELL_DATA")),
      },
 +    InitFile {
 +        // Toca Desktop: ambiente gráfico nativo do TipOS (gerenciador de
-+        // janelas + painel + menu + notificações), ET_EXEC em 0x3A000000.
++        // janelas + painel + menu + notificações), ET_EXEC em 0x28000000 (fora dos slots ET_DYN 0x36000000-0x3E000000).
 +        // Vem do overlay ../userland-tipos/build/toca.elf (`make tipos`
 +        // no repo toca-desktop). Sobe com o comando `tocastart` do tipsh.
 +        path: "/bin/toca",
@@ -55,26 +324,427 @@ index 645c4f2..46e9b8a 100644
 +    },
 +    InitFile {
 +        // Notificações para o Toca a partir do shell/programas:
-+        // `toca-notifica "Título" "Texto"` (ET_EXEC em 0x3B800000, à
++        // `toca-notifica "Título" "Texto"` (ET_EXEC em 0x2A000000, à
 +        // parte do /bin/toca para não sobrescrever o desktop).
 +        path: "/bin/toca-notifica",
 +        data: include_bytes!(env!("TIPOS_TOCA_NOTIFICA")),
 +    },
++    InitFile {
++        // Sonda do Toca: mede arquivos, memória, processos e dispositivos
++        // de verdade e imprime "SONDA ..." no serial (ET_EXEC 0x2B000000).
++        path: "/bin/toca-sonda",
++        data: include_bytes!(env!("TIPOS_TOCA_SONDA")),
++    },
      InitFile {
          path: "/bin/hello",
          data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/build/hello.elf")),
+diff --git a/OvsbK/src/kernel/process.rs b/OvsbK/src/kernel/process.rs
+index 86e8938..cd08916 100644
+--- a/OvsbK/src/kernel/process.rs
++++ b/OvsbK/src/kernel/process.rs
+@@ -153,6 +153,13 @@ pub const STACK_SIZE: usize = 4096;
+ /// PCB: descritor de processo.
+ pub struct PCB {
+     pub pid: usize,
++    /// Estado FPU/SSE do processo (FXSAVE, 512 bytes alinhados em 16;
++    /// 528 p/ caber o alinhamento em runtime). Sem isto, um processo
++    /// que usava XMM (o memcpy do musl usa) tinha os registradores
++    /// sobrescritos por outro na troca de contexto — GPF em movups
++    /// com ponteiro corrompido (Toca Desktop, 2026-12-12).
++    pub fpu: [u8; 528],
++    pub fpu_ok: bool,
+     pub ppid: usize,
+     /// Thread-group id (getpid): = pid p/ processo normal; p/ thread
+     /// (clone CLONE_THREAD) = pid do lider do grupo. O ORRA tem um so
+@@ -1256,6 +1263,35 @@ unsafe fn save_linux_frame(pcb: *mut PCB) {
+     (*pcb).linux_user_rsp = crate::syscall::linux_user_rsp();
+ }
+ 
++/// Endereço alinhado em 16 da área FXSAVE do PCB.
++unsafe fn fpu_area(pcb: *mut PCB) -> *mut u8 {
++    let base = core::ptr::addr_of_mut!((*pcb).fpu) as usize;
++    ((base + 15) & !15) as *mut u8
++}
++
++/// Salva FPU/SSE (x87 + XMM0-15 + MXCSR) do processo que sai da CPU.
++unsafe fn fpu_save(pcb: *mut PCB) {
++    if pcb.is_null() {
++        return;
++    }
++    core::arch::asm!("fxsave64 [{0}]", in(reg) fpu_area(pcb), options(nostack, preserves_flags));
++    (*pcb).fpu_ok = true;
++}
++
++/// Restaura FPU/SSE do processo que entra. Processo novo (nunca salvo)
++/// recebe o estado padrão: FCW 0x037F e MXCSR 0x1F80 (exceções mascaradas).
++unsafe fn fpu_restore(pcb: *mut PCB) {
++    if pcb.is_null() {
++        return;
++    }
++    if (*pcb).fpu_ok {
++        core::arch::asm!("fxrstor64 [{0}]", in(reg) fpu_area(pcb), options(nostack, preserves_flags));
++    } else {
++        let mxcsr: u32 = 0x1F80;
++        core::arch::asm!("fninit", "ldmxcsr [{0}]", in(reg) &mxcsr, options(nostack));
++    }
++}
++
+ /// Restaura o frame da syscall Linux (estaticos globais) a partir do
+ /// PCB do processo dado. O escalonador chama isto ao trocar PARA um
+ /// processo, antes do context switch, para que ele retome a syscall
+@@ -1279,7 +1315,12 @@ unsafe fn restore_linux_frame(pcb: *mut PCB) {
+ /// envelhece de volta pro 0. Pensado pro alvo de 10 MHz: escolha em
+ /// uma passada O(n) só, sem ordenar fila.
+ pub const SCHED_LEVELS: u8 = 3;
+-const SCHED_AGING_MS: u64 = 1000;
++/// Envelhecimento: quem não roda há este tempo volta ao nível 0.
++/// 20 ms (era 1000, 2026-12-12): o X, rebaixado por processar imagens
++/// grandes, ficava até 1 s parado atrás dos processos que só esperam
++/// E/S (eles "rodam pouco" e sobem ao nível 0). Com 1 s, o socket do
++/// Toca Desktop rendia ~130 KB/s e o papel de parede levava 24 s.
++const SCHED_AGING_MS: u64 = 20;
+ 
+ fn sched_slice_ms(prio: u8) -> u64 {
+     10 << core::cmp::min(prio, SCHED_LEVELS - 1) as u32
+@@ -1466,6 +1507,7 @@ pub unsafe fn scheduler() {
+     if next.is_null() {
+         return; // só o atual está Running; permanece em idle
+     }
++    // aplica o envelhecimento (sem a penalidade de E/S, que é só da escolha)
+     (*next).prio = next_prio; // aplica o envelhecimento
+     (*next).last_run_ms = now;
+ 
+@@ -1479,6 +1521,8 @@ pub unsafe fn scheduler() {
+     unsafe {
+         save_linux_frame(cur_pcb);
+         restore_linux_frame(next);
++        fpu_save(cur_pcb);
++        fpu_restore(next);
+     }
+ 
+     // Verificacao GLOBAL dos snapshots (2026-12-04): a cada troca, confere
+diff --git a/OvsbK/src/kernel/socket.rs b/OvsbK/src/kernel/socket.rs
+index 323913d..e823de0 100644
+--- a/OvsbK/src/kernel/socket.rs
++++ b/OvsbK/src/kernel/socket.rs
+@@ -20,14 +20,19 @@
+ use spin::Mutex;
+ 
+ const MAX_ENDPOINTS: usize = 64;
+-const BUF_SIZE: usize = 4096;
++/// Buffer por endpoint. 32 KB (era 4 KB, 2026-12-12): com 4 KB cada
++/// imagem grande (PutImage/GetImage do Toca Desktop) virava centenas de
++/// trocas de contexto entre cliente e X — ~130 KB/s, 24 s para subir um
++/// papel de parede 1024x768. Os pedidos de 4 KB do X continuam iguais.
++const BUF_SIZE: usize = 32768;
++/// Máximo que uma leitura/escrita de socket move por chamada.
++pub const SOCK_IO_MAX: usize = BUF_SIZE - 1;
+ const MAX_PATH: usize = 64;
+ /// Fila de accept por ouvinte. 16 (era 4): o desktop conecta varios
+ /// clientes quase ao mesmo tempo (fvwm + modulos + st) e com 4 a
+ /// 5a conexao ja era recusada (ECONNREFUSED) antes do X aceitar.
+ const MAX_PENDING: usize = 16;
+ 
+-#[derive(Clone, Copy)]
+ struct Endpoint {
+     used: bool,
+     /// Quantidade de fds referenciando este endpoint (dup compartilha).
+@@ -61,6 +66,23 @@ impl Endpoint {
+         }
+     }
+ 
++    /// Zera o endpoint SEM montar um `Endpoint` temporário: com o buffer
++    /// de 32 KB, `*ep = Endpoint::empty()` podia criar a cópia na stack
++    /// de kernel (8 KB) e estourá-la. O conteúdo de `buf` não importa
++    /// (head == tail == 0).
++    fn reset(&mut self) {
++        self.used = false;
++        self.refs = 0;
++        self.listener = false;
++        self.path = [0; MAX_PATH];
++        self.path_len = 0;
++        self.peer = None;
++        self.head = 0;
++        self.tail = 0;
++        self.pending = [0; MAX_PENDING];
++        self.pending_count = 0;
++    }
++
+     fn available(&self) -> usize {
+         (self.head + BUF_SIZE - self.tail) % BUF_SIZE
+     }
+@@ -70,7 +92,7 @@ impl Endpoint {
+     }
+ }
+ 
+-static ENDPOINTS: Mutex<[Endpoint; MAX_ENDPOINTS]> = Mutex::new([Endpoint::empty(); MAX_ENDPOINTS]);
++static ENDPOINTS: Mutex<[Endpoint; MAX_ENDPOINTS]> = Mutex::new([const { Endpoint::empty() }; MAX_ENDPOINTS]);
+ 
+ fn path_eq(a: &[u8], b: &[u8]) -> bool {
+     a.len() == b.len() && a.iter().zip(b.iter()).all(|(x, y)| x == y)
+@@ -81,7 +103,7 @@ pub fn create() -> Option<usize> {
+     let mut eps = ENDPOINTS.lock();
+     for (i, ep) in eps.iter_mut().enumerate() {
+         if !ep.used {
+-            *ep = Endpoint::empty();
++            ep.reset();
+             ep.used = true;
+             ep.refs = 1;
+             return Some(i);
+@@ -114,7 +136,7 @@ pub fn destroy(idx: usize) {
+             eps[peer].peer = None;
+         }
+     }
+-    eps[idx] = Endpoint::empty();
++    eps[idx].reset();
+ }
+ 
+ /// Registra um caminho num endpoint (bind). False se o caminho ja
+@@ -163,7 +185,7 @@ pub fn connect(path: &[u8]) -> Option<usize> {
+     let mut server = None;
+     for (i, ep) in eps.iter_mut().enumerate() {
+         if !ep.used {
+-            *ep = Endpoint::empty();
++            ep.reset();
+             ep.used = true;
+             ep.refs = 1;
+             server = Some(i);
+@@ -175,7 +197,7 @@ pub fn connect(path: &[u8]) -> Option<usize> {
+     // do servidor; o cliente completa o par em `finish_connect`.
+     let pc = eps[listener].pending_count;
+     if pc >= MAX_PENDING {
+-        eps[server] = Endpoint::empty();
++        eps[server].reset();
+         return None;
+     }
+     eps[listener].pending[pc] = server;
+diff --git a/OvsbK/src/kernel/syscall.rs b/OvsbK/src/kernel/syscall.rs
+index 1cae155..a5b1d22 100644
+--- a/OvsbK/src/kernel/syscall.rs
++++ b/OvsbK/src/kernel/syscall.rs
+@@ -464,7 +464,7 @@ pub(crate) fn do_write(fd: usize, buf_addr: usize, count: usize) -> usize {
+                 return errno(-14);
+             }
+             let data = unsafe {
+-                core::slice::from_raw_parts(buf_addr as *const u8, core::cmp::min(count, 4096))
++                core::slice::from_raw_parts(buf_addr as *const u8, core::cmp::min(count, crate::socket::SOCK_IO_MAX))
+             };
+             // ONLCR (saida do pty slave): o ash escreve "\n" e o st
+             // (emulador de terminal) interpreta LF so como "desce
+@@ -742,6 +742,12 @@ pub(crate) fn do_read(fd: usize, buf_addr: usize, count: usize) -> usize {
+                 // recvmsg de um cliente ocioso e nunca aceitava o
+                 // proximo (st) — 2026-12-04.
+                 let nonblock = entry.spare & process::FD_NONBLOCK != 0;
++                // Socket lê até SOCK_IO_MAX (o buffer do endpoint), não
++                // só 4 KB: menos voltas pelo escalonador por imagem.
++                let max = core::cmp::min(count, crate::socket::SOCK_IO_MAX);
++                if !user_range_ok(buf_addr, max) {
++                    return errno(-14);
++                }
+                 loop {
+                     // Le direto p/ o buffer do usuario (validado na
+                     // entrada do do_read): o `tmp = [0u8; 4096]` antigo
+@@ -1086,12 +1092,18 @@ pub(crate) fn do_mmap(
+ }
+ 
+ /// munmap(addr, len): libera um bloco da arena anonima (fb/memfd: no-op).
+-pub(crate) fn do_munmap(addr: usize, _len: usize) -> usize {
++pub(crate) fn do_munmap(addr: usize, len: usize) -> usize {
++    // Só solta o bloco se o munmap cobre ele inteiro (ver
++    // anon::free_range). Bloco cuja faixa começa em `addr` mas é maior
++    // que `len`: munmap parcial, ignorado.
++    if crate::anon::index_of(addr).is_some() && !crate::anon::block_covered(addr, len) {
++        return 0;
++    }
+     // Solta o bit do PCB ANTES do free: o bloco pode ser reusado por outro
+     // processo logo depois, e o exit não pode soltar de novo (ver
+     // process::mem_untrack).
+     unsafe { process::mem_untrack(process::current_pcb_pub(), addr) };
+-    let _ = crate::anon::free(addr);
++    let _ = crate::anon::free_range(addr, len);
+     0 // fb, memfd e arquivos: sem liberacao (documentado)
+ }
+ 
+diff --git a/OvsbK/src/kernel/tmpfs.rs b/OvsbK/src/kernel/tmpfs.rs
+index 9e8da74..9d12cc5 100644
+--- a/OvsbK/src/kernel/tmpfs.rs
++++ b/OvsbK/src/kernel/tmpfs.rs
+@@ -284,3 +284,162 @@ pub fn tmp_list_names(out: &mut [u8]) -> usize {
+     }
+     n
+ }
++
++
++// --- Diretórios do /tmp para o getdents, rename e rmdir (2026-12-13, Toca) ---
++//
++// O tmpfs é plano: um arquivo em /tmp/dir/x é guardado com o nome "dir/x".
++// Até aqui o getdents de /tmp devolvia 0 entradas e não havia rename nem
++// rmdir — um gerenciador de arquivos não tinha como ver nem organizar o
++// único lugar gravável do sistema.
++
++/// Os nomes vivem em estáticos: dá para emprestá-los como &'static str
++/// enquanto a entrada existir (o getdents copia na hora).
++unsafe fn nome_estatico(ptr: *const u8, len: usize) -> &'static str {
++    core::str::from_utf8_unchecked(core::slice::from_raw_parts(ptr, len))
++}
++
++/// Índice do diretório `name` (sem "/tmp/") em TMP_DIRS.
++pub fn tmp_dir_index(name: &[u8]) -> Option<usize> {
++    if name.is_empty() || name.len() > TMP_MAX_NAME {
++        return None;
++    }
++    unsafe {
++        for (i, d) in TMP_DIRS.iter().enumerate() {
++            if d.used && d.name_len == name.len() && d.name[..name.len()] == *name {
++                return Some(i);
++            }
++        }
++    }
++    None
++}
++
++/// Nome do diretório `i` de TMP_DIRS (vazio se livre).
++pub fn tmp_dir_name(i: usize) -> &'static [u8] {
++    unsafe {
++        if i < TMP_MAX_DIRS && TMP_DIRS[i].used {
++            return core::slice::from_raw_parts(TMP_DIRS[i].name.as_ptr(), TMP_DIRS[i].name_len);
++        }
++    }
++    &[]
++}
++
++/// Filhos imediatos de `prefix` ("" = raiz do /tmp, "dir" = /tmp/dir):
++/// arquivos (tipo 8) e diretórios (tipo 4). Devolve quantos escreveu.
++pub fn tmp_entradas(prefix: &[u8], names: &mut [&'static str], types: &mut [u8]) -> usize {
++    let mut n = 0usize;
++    let pl = if prefix.is_empty() { 0 } else { prefix.len() + 1 };
++    unsafe {
++        let mut add = |ptr: *const u8, len: usize, is_dir: bool, n: &mut usize| {
++            if *n >= names.len() || len <= pl {
++                return;
++            }
++            let nome = core::slice::from_raw_parts(ptr, len);
++            if pl > 0 && (nome[..prefix.len()] != *prefix || nome[prefix.len()] != b'/') {
++                return;
++            }
++            let resto = &nome[pl..];
++            if resto.contains(&b'/') || resto.is_empty() {
++                return;
++            }
++            let s = nome_estatico(ptr.add(pl), len - pl);
++            for k in 0..*n {
++                if names[k] == s {
++                    return;
++                }
++            }
++            names[*n] = s;
++            types[*n] = if is_dir { 4 } else { 8 };
++            *n += 1;
++        };
++        for d in TMP_DIRS.iter() {
++            if d.used {
++                add(d.name.as_ptr(), d.name_len, true, &mut n);
++            }
++        }
++        for f in TMP_FILES.iter() {
++            if f.used {
++                add(f.name.as_ptr(), f.name_len, false, &mut n);
++            }
++        }
++    }
++    n
++}
++
++/// rename dentro do /tmp. Arquivo: troca o nome (substitui o destino se
++/// existir). Diretório: troca o nome dele e o prefixo dos arquivos de
++/// dentro. Retorna 0 ou -errno.
++pub fn tmp_rename(old: &[u8], new: &[u8]) -> isize {
++    if new.is_empty() || new.len() > TMP_MAX_NAME {
++        return -36; // ENAMETOOLONG
++    }
++    if old == new {
++        return 0;
++    }
++    if let Some(i) = tmp_lookup(old) {
++        if tmp_dir_index(new).is_some() {
++            return -21; // EISDIR
++        }
++        if let Some(j) = tmp_lookup(new) {
++            tmp_unlink(new);
++            let _ = j;
++        }
++        unsafe {
++            TMP_FILES[i].name[..new.len()].copy_from_slice(new);
++            TMP_FILES[i].name_len = new.len();
++        }
++        return 0;
++    }
++    if let Some(d) = tmp_dir_index(old) {
++        if tmp_lookup(new).is_some() || tmp_dir_index(new).is_some() {
++            return -17; // EEXIST
++        }
++        unsafe {
++            // confere antes se todos os nomes novos cabem
++            for f in TMP_FILES.iter() {
++                if f.used && f.name_len > old.len() && f.name[..old.len()] == *old && f.name[old.len()] == b'/' {
++                    if f.name_len - old.len() + new.len() > TMP_MAX_NAME {
++                        return -36;
++                    }
++                }
++            }
++            for f in TMP_FILES.iter_mut() {
++                if f.used && f.name_len > old.len() && f.name[..old.len()] == *old && f.name[old.len()] == b'/' {
++                    let mut tmp = [0u8; TMP_MAX_NAME];
++                    let resto = f.name_len - old.len();
++                    tmp[..new.len()].copy_from_slice(new);
++                    tmp[new.len()..new.len() + resto].copy_from_slice(&f.name[old.len()..f.name_len]);
++                    f.name_len = new.len() + resto;
++                    f.name[..f.name_len].copy_from_slice(&tmp[..f.name_len]);
++                }
++            }
++            TMP_DIRS[d].name[..new.len()].copy_from_slice(new);
++            TMP_DIRS[d].name_len = new.len();
++        }
++        return 0;
++    }
++    -2 // ENOENT
++}
++
++/// rmdir dentro do /tmp: só remove diretório vazio.
++pub fn tmp_rmdir(name: &[u8]) -> isize {
++    let d = match tmp_dir_index(name) {
++        Some(d) => d,
++        None => return if tmp_lookup(name).is_some() { -20 } else { -2 }, // ENOTDIR / ENOENT
++    };
++    unsafe {
++        for f in TMP_FILES.iter() {
++            if f.used && f.name_len > name.len() && f.name[..name.len()] == *name && f.name[name.len()] == b'/' {
++                return -39; // ENOTEMPTY
++            }
++        }
++        for o in TMP_DIRS.iter() {
++            if o.used && o.name_len > name.len() && o.name[..name.len()] == *name && o.name[name.len()] == b'/' {
++                return -39;
++            }
++        }
++        TMP_DIRS[d].used = false;
++        TMP_DIRS[d].name_len = 0;
++    }
++    0
++}
 diff --git a/userland-tipos/etc-init b/userland-tipos/etc-init
-index 619d07a..04e129b 100644
+index 619d07a..1413643 100644
 --- a/userland-tipos/etc-init
 +++ b/userland-tipos/etc-init
-@@ -11,4 +11,4 @@
+@@ -11,4 +11,5 @@
  
  echo /etc/init ~ acordando o desktop fofinho, kyun!
  @delay 100
 -xstart
++busybox sh -c /bin/toca-sonda
 +tocastart
 diff --git a/userland-tipos/shell/main.c b/userland-tipos/shell/main.c
-index 5026dc6..1b6f82b 100644
+index d8fe383..482f938 100644
 --- a/userland-tipos/shell/main.c
 +++ b/userland-tipos/shell/main.c
 @@ -17,6 +17,7 @@
@@ -136,7 +806,7 @@ index 5026dc6..1b6f82b 100644
          print("  mem — uso da arena anonima do kernel (brk/mmap)\n");
          print("  gb [rom] — emulador Game Boy (padrao: /share/roms/dmg-acid2.gb)\n");
          print("  busybox [applet args...] — roda o BusyBox (ex.: busybox sh, busybox ls /bin)\n");
-@@ -453,6 +494,44 @@ static void run_command(char *line) {
+@@ -460,6 +501,44 @@ static void run_command(char *line) {
          long r = sys_execve("/bin/st", argv);
          print("execve /bin/st falhou\n");
          (void)r;
