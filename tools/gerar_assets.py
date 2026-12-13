@@ -255,12 +255,155 @@ def ic_reiniciar():
     return sombra(i)
 
 
+def ic_arquivos():
+    i = tela(); d = ImageDraw.Draw(i)
+    forma(i, (18, 40, 120, 90), 14, (255, 214, 120, 255), (240, 170, 60, 255))
+    forma(i, (18, 64, 238, 222), 18, (255, 220, 130, 255), (236, 160, 40, 255), (150, 90, 10, 255), 5)
+    forma(i, (60, 44, 196, 120), 6, (255, 255, 255, 255), (230, 236, 244, 255), (120, 130, 150, 255), 3)
+    for k in range(3):
+        d.line((76, 64 + k * 16, 176, 64 + k * 16), fill=(120, 150, 200, 255), width=6)
+    forma(i, (18, 96, 238, 222), 18, (255, 226, 140, 255), (236, 160, 40, 255), (150, 90, 10, 255), 5)
+    brilho(i, (18, 96, 238, 222), 18)
+    return sombra(i)
+
+
+def ic_paint():
+    i = tela(); d = ImageDraw.Draw(i)
+    m = Image.new('L', i.size, 0)
+    ImageDraw.Draw(m).ellipse((20, 36, 236, 220), fill=255)
+    ImageDraw.Draw(m).ellipse((150, 140, 200, 190), fill=0)
+    g = grad(i.size, (250, 228, 196, 255), (214, 170, 120, 255))
+    i.paste(g, (0, 0), m)
+    d.ellipse((20, 36, 236, 220), outline=(130, 84, 40, 255), width=6)
+    for k, c in enumerate([(230, 40, 40), (255, 200, 40), (60, 180, 80), (40, 110, 220), (170, 70, 210)]):
+        x = 52 + (k % 3) * 50; y = 70 + (k // 3) * 56
+        d.ellipse((x, y, x + 38, y + 38), fill=c + (255,), outline=(90, 60, 30, 255), width=3)
+    d.line((120, 236, 228, 40), fill=(120, 80, 40, 255), width=16)
+    d.polygon([(214, 36), (240, 12), (246, 46)], fill=(60, 60, 70, 255))
+    return sombra(i)
+
+
+def ic_calculadora():
+    i = tela(); d = ImageDraw.Draw(i)
+    forma(i, (40, 18, 216, 238), 18, (110, 120, 140, 255), (60, 66, 82, 255), (30, 34, 44, 255), 5)
+    forma(i, (60, 38, 196, 92), 6, (200, 236, 200, 255), (150, 200, 150, 255))
+    d.text((80, 44), "3.14", fill=(30, 60, 30, 255), font=fonte_bold(40))
+    for r in range(3):
+        for c in range(3):
+            x = 62 + c * 46; y = 110 + r * 42
+            cor = ((255, 160, 60, 255), (220, 100, 20, 255)) if c == 2 else ((236, 240, 246, 255), (190, 198, 210, 255))
+            forma(i, (x, y, x + 38, y + 34), 6, cor[0], cor[1])
+    return sombra(i)
+
+
+def ic_imagens():
+    i = tela(); d = ImageDraw.Draw(i)
+    forma(i, (18, 38, 238, 218), 14, (255, 255, 255, 255), (226, 232, 240, 255), (90, 100, 120, 255), 5)
+    forma(i, (34, 54, 222, 202), 4, (120, 190, 255, 255), (200, 230, 255, 255))
+    d.ellipse((160, 68, 200, 108), fill=(255, 220, 80, 255))
+    d.polygon([(34, 202), (100, 110), (150, 170), (180, 140), (222, 202)], fill=(70, 160, 90, 255))
+    return sombra(i)
+
+
+def ic_hex():
+    i = tela(); d = ImageDraw.Draw(i)
+    forma(i, (22, 22, 234, 234), 22, (60, 70, 90, 255), (28, 34, 48, 255), (14, 18, 28, 255), 5)
+    f = fonte_bold(44)
+    for r, t in enumerate(["0F A3", "7C 1E", "B2 4D"]):
+        d.text((48, 42 + r * 58), t, fill=[(120, 220, 160, 255), (255, 200, 90, 255), (130, 190, 255, 255)][r], font=f)
+    return sombra(i)
+
+
+def ic_logs():
+    i = tela(); d = ImageDraw.Draw(i)
+    forma(i, (36, 20, 220, 236), 10, (255, 252, 240, 255), (232, 226, 206, 255), (120, 110, 80, 255), 5)
+    cores = [(80, 160, 90), (80, 160, 90), (230, 160, 40), (80, 160, 90), (210, 60, 50), (80, 160, 90)]
+    for k, c in enumerate(cores):
+        y = 50 + k * 30
+        d.ellipse((56, y, 72, y + 16), fill=c + (255,))
+        d.line((86, y + 8, 196 - (k % 3) * 24, y + 8), fill=(110, 110, 120, 255), width=7)
+    return sombra(i)
+
+
+def ic_manual():
+    i = tela(); d = ImageDraw.Draw(i)
+    forma(i, (34, 20, 222, 236), 12, (90, 150, 240, 255), (30, 80, 180, 255), (14, 40, 110, 255), 5)
+    forma(i, (34, 20, 70, 236), 8, (40, 90, 190, 255), (20, 60, 150, 255))
+    d.rounded_rectangle((90, 60, 200, 110), 8, fill=(255, 255, 255, 230))
+    d.text((104, 62), "?", fill=(30, 80, 180, 255), font=fonte_bold(44))
+    d.line((92, 150, 196, 150), fill=(200, 220, 255, 255), width=8)
+    d.line((92, 178, 176, 178), fill=(200, 220, 255, 255), width=8)
+    brilho(i, (34, 20, 222, 236), 12)
+    return sombra(i)
+
+
+def ic_relogio():
+    i = tela(); d = ImageDraw.Draw(i)
+    elipse_grad(i, (20, 20, 236, 236), (250, 252, 255, 255), (210, 218, 230, 255), (70, 80, 100, 255), 8)
+    for k in range(12):
+        a = k * math.pi / 6
+        r1, r2 = (86, 100) if k % 3 else (76, 100)
+        d.line((128 + r1 * math.cos(a), 128 + r1 * math.sin(a), 128 + r2 * math.cos(a), 128 + r2 * math.sin(a)),
+               fill=(60, 70, 90, 255), width=6 if k % 3 == 0 else 3)
+    d.line((128, 128, 128, 62), fill=(40, 50, 70, 255), width=12)
+    d.line((128, 128, 180, 150), fill=(40, 50, 70, 255), width=9)
+    d.line((128, 128, 90, 190), fill=(230, 90, 40, 255), width=4)
+    d.ellipse((118, 118, 138, 138), fill=(230, 90, 40, 255))
+    return sombra(i)
+
+
+def ic_archive():
+    i = tela(); d = ImageDraw.Draw(i)
+    forma(i, (24, 70, 232, 232), 14, (210, 160, 100, 255), (160, 110, 60, 255), (90, 60, 20, 255), 5)
+    forma(i, (14, 40, 242, 96), 10, (230, 186, 120, 255), (190, 140, 80, 255), (90, 60, 20, 255), 5)
+    for k in range(6):
+        y = 100 + k * 20
+        d.rectangle((118, y, 138, y + 10), fill=(60, 60, 70, 255) if k % 2 == 0 else (220, 220, 230, 255))
+    d.rounded_rectangle((108, 210, 148, 232), 4, fill=(60, 60, 70, 255))
+    return sombra(i)
+
+
+def ic_dispositivos():
+    i = tela(); d = ImageDraw.Draw(i)
+    for k in range(6):
+        x = 60 + k * 28
+        d.rectangle((x, 18, x + 12, 50), fill=(190, 190, 200, 255))
+        d.rectangle((x, 206, x + 12, 238), fill=(190, 190, 200, 255))
+        d.rectangle((18, x, 50, x + 12), fill=(190, 190, 200, 255))
+        d.rectangle((206, x, 238, x + 12), fill=(190, 190, 200, 255))
+    forma(i, (46, 46, 210, 210), 14, (70, 80, 100, 255), (30, 36, 50, 255), (14, 18, 28, 255), 5)
+    forma(i, (86, 86, 170, 170), 8, (120, 200, 140, 255), (40, 140, 80, 255))
+    d.text((98, 100), "OK", fill=(255, 255, 255, 255), font=fonte_bold(40))
+    return sombra(i)
+
+
+def ic_notas():
+    i = tela(); d = ImageDraw.Draw(i)
+    forma(i, (30, 30, 226, 226), 6, (255, 240, 140, 255), (250, 214, 70, 255), (170, 130, 20, 255), 4)
+    d.polygon([(176, 226), (226, 176), (226, 226)], fill=(220, 180, 40, 255))
+    for k in range(4):
+        d.line((56, 80 + k * 30, 196 - (k % 2) * 40, 80 + k * 30), fill=(150, 110, 30, 255), width=7)
+    d.rectangle((108, 14, 148, 46), fill=(230, 80, 80, 255))
+    return sombra(i)
+
+
+def ic_busca():
+    i = tela(); d = ImageDraw.Draw(i)
+    elipse_grad(i, (20, 20, 170, 170), (220, 240, 255, 255), (150, 200, 250, 255), (40, 70, 120, 255), 14)
+    d.line((150, 150, 230, 230), fill=(60, 70, 90, 255), width=30)
+    d.line((150, 150, 230, 230), fill=(110, 120, 140, 255), width=16)
+    brilho(i, (40, 30, 150, 150), 60)
+    return sombra(i)
+
+
 ICONES = {
     'terminal': ic_terminal, 'config': ic_config, 'monitor': ic_monitor,
     'computador': ic_computador, 'executar': ic_executar, 'sair': ic_sair,
     'info': ic_info, 'areas': ic_areas, 'janela': ic_janela, 'sino': ic_sino,
     'editor': ic_editor, 'servidor_x': ic_servidor_x, 'pasta': ic_pasta,
-    'reiniciar': ic_reiniciar,
+    'reiniciar': ic_reiniciar, 'arquivos': ic_arquivos, 'paint': ic_paint, 'calculadora': ic_calculadora,
+    'imagens': ic_imagens, 'hex': ic_hex, 'logs': ic_logs, 'manual': ic_manual, 'relogio': ic_relogio,
+    'archive': ic_archive, 'dispositivos': ic_dispositivos, 'notas': ic_notas, 'busca': ic_busca,
 }
 TAMANHOS = (16, 22, 32, 48)
 

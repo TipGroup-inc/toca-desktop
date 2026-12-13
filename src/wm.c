@@ -343,9 +343,16 @@ static void aplica_geometria(Cliente *c, int mudou_tamanho)
         forma_moldura(c);
         wm_redesenha_deco(c);
         if (c->interno) {
-            tela_redim(&c->interno->tela, c->w, c->h);
-            if (c->interno->desenha) c->interno->desenha(c->interno);
-            tela_envia(&c->interno->tela);
+            Interno *in = c->interno;
+            tela_redim(&in->tela, c->w, c->h);
+            if (in->quadro) {
+                free(in->anterior);      /* outro tamanho: compara do zero */
+                in->anterior = NULL;
+                ui_executa(in);
+            } else {
+                if (in->desenha) in->desenha(in);
+                tela_envia(&in->tela);
+            }
         }
     }
     if (c->sombra_mapeada && T.arrasta != c) sombra_mostra(c);

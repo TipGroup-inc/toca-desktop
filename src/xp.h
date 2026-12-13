@@ -78,6 +78,7 @@ XId  xp_novo_id(XConn *c);
 int  xp_ha_evento(XConn *c);            /* !=0 se há algo para ler */
 int  xp_proximo(XConn *c, XEvento *e);  /* bloqueia; 0 se a conexão caiu */
 int  xp_tenta(XConn *c, XEvento *e);    /* não bloqueia; 1 se pegou um */
+int  xp_espia(XConn *c, XEvento *e);    /* próximo evento sem tirar da fila (não bloqueia) */
 
 /* Pedidos (todos bufferizados; os que têm resposta dão flush e esperam). */
 XId  xp_cria_janela(XConn *c, XId pai, int x, int y, int w, int h, int prof,
@@ -130,6 +131,7 @@ int  xp_mapa_teclado(XConn *c);
 int  xp_keycode(XConn *c, uint32_t keysym);
 uint32_t xp_keysym(XConn *c, int kc, int shift);
 int  xp_ponteiro(XConn *c, int *x, int *y);
+int  xp_ponteiro_filho(XConn *c, int *x, int *y, XId *filho);   /* filho da raiz sob o ponteiro */
 void xp_sync(XConn *c);
 void xp_aceleracao(XConn *c, int num, int den, int limiar);
 

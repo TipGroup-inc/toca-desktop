@@ -19,7 +19,8 @@ FONTES_NOTO ?= /usr/share/fonts/noto
 TIPOS   ?= ../TipOS-staging
 
 SRC := src/main.c src/xp.c src/pincel.c src/tela.c src/wm.c src/painel.c src/menu.c \
-       src/notif.c src/apps.c src/fundo.c src/conf.c src/aloca.c build/assets.c
+       src/notif.c src/apps.c src/fundo.c src/conf.c src/aloca.c src/ui.c src/fs.c src/assoc.c src/zip.c src/img.c \
+       $(wildcard src/apps/*.c) build/assets.c build/manual.c
 
 .PHONY: all testes tipos limpa
 
@@ -31,7 +32,10 @@ build/assets.c: tools/gerar_assets.py assets/pytin.png
 assets/pytin.png: assets/pytin-traco.png tools/colorir_pytin.py
 	python3 -I tools/colorir_pytin.py assets/pytin-traco.png assets/pytin.png
 
-build/toca: $(SRC) src/*.h build/assets.c
+build/manual.c: tools/gerar_manual.py docs/manual/*.md docs/PINCEL.md
+	python3 -I tools/gerar_manual.py . build/manual.c
+
+build/toca: $(SRC) src/*.h src/apps/*.c build/assets.c build/manual.c
 	$(CC) $(ALVO) $(CFLAGS) $(LDFLAGS) -o $@ $(SRC) -lm
 	@readelf -h $@ | grep -q EXEC && echo "build/toca: ET_EXEC em $(BASE)"
 
@@ -46,8 +50,8 @@ build/toca-sonda: tests/sonda.c
 		-o $@ tests/sonda.c
 
 # Testes no host: pincel, codificação do protocolo, configuração.
-build/testes: tests/testes.c src/pincel.c src/xp.c src/conf.c src/aloca.c build/assets.c src/*.h
-	$(CC) $(ALVO) $(CFLAGS) -static -Itests -o $@ tests/testes.c src/pincel.c src/xp.c src/conf.c src/aloca.c build/assets.c -lm
+build/testes: tests/testes.c tests/stubs.c src/pincel.c src/xp.c src/conf.c src/aloca.c src/ui.c src/fs.c src/zip.c build/assets.c src/*.h
+	$(CC) $(ALVO) $(CFLAGS) -static -Itests -o $@ tests/testes.c tests/stubs.c src/pincel.c src/xp.c src/conf.c src/aloca.c src/ui.c src/fs.c src/zip.c build/assets.c -lm
 
 testes: build/testes
 	./build/testes

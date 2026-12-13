@@ -5,9 +5,11 @@
 #include <stdio.h>
 #include "pincel.h"
 #include "xp.h"
+#include "ui.h"
 
 #define TOCA_VERSAO "0.1.0"
-#define LOG(...) fprintf(stderr, "[toca] " __VA_ARGS__)
+void toca_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+#define LOG(...) toca_log(__VA_ARGS__)
 
 #define MAX_AREAS 4
 #define ALT_PAINEL 40
@@ -77,6 +79,18 @@ typedef struct Interno {
     void (*tick)(struct Interno *);
     int hover;
     int dados[8];
+    /* modelo novo, em modo imediato (ui.h): o app só desenha o quadro */
+    void (*quadro)(struct Interno *, struct Ui *);
+    /* algo foi solto sobre a janela (arrastar e soltar entre apps) */
+    void (*soltar)(struct Interno *, int tipo, const char *dados, int x, int y);
+    /* a janela vai fechar: libere o estado do app aqui */
+    void (*fechando)(struct Interno *);
+    void *estado;              /* estado do app (cada app define o seu) */
+    struct Ui *ui;
+    uint32_t *anterior;        /* quadro anterior, para mandar só a diferença */
+    struct Dialogo *dlg;       /* diálogo modal aberto (ou NULL) */
+    long ultimo_clique;        /* tempo X do último clique (duplo clique) */
+    int uc_x, uc_y;
 } Interno;
 
 /* ------------------------------------------------------------ catálogo */
@@ -85,6 +99,8 @@ struct App {
     const Icone *ic16, *ic22, *ic32, *ic48;
     const char *exec[6];      /* argv; NULL = interno */
     void (*abre_interno)(void);
+    void (*abre_arquivo)(const char *caminho); /* app que abre arquivos */
+    const char *categoria;    /* seção no menu de aplicativos */
 };
 
 /* ------------------------------------------------------------ config */
@@ -199,7 +215,26 @@ void app_abre(const App *a);
 void app_executa(const char *const argv[]);
 void app_executa_linha(const char *linha);
 int  interno_evento(XEvento *e);
+int  interno_eh_janela(XId w);
+int  notas_evento(XEvento *e);
 void interno_fechado(struct Interno *in);
+/* para apps internos (ver docs/PINCEL.md) */
+struct Interno *interno_novo(const App *a, int w, int h);
+void interno_mostra(struct Interno *in);
+void interno_redesenha(struct Interno *in);
+Cliente *interno_cliente(struct Interno *in);
+struct Interno *interno_do_app(const App *a);
+void interno_titulo(struct Interno *in, const char *titulo);
+void interno_fecha(struct Interno *in);
+/* ui.c */
+void ui_executa(struct Interno *in);
+int  ui_evento(struct Interno *in, XEvento *e);
+/* associação de extensões (assoc.c) */
+const App *assoc_app(const char *caminho);
+int  assoc_abre(const char *caminho);
+/* log em memória (Toca Logs) */
+void toca_log_registra(const char *linha);
+int  toca_log_linhas(const char **linhas, int max);
 void interno_tick(void);
 void executar_abre(void);
 void sair_abre(void);
@@ -208,6 +243,7 @@ int  executar_evento(XEvento *e);
 void apps_reaper(void);
 const Icone *icone_para_titulo(const char *titulo, int tam);
 int  app_rodando(const App *a);
+int  app_executa_e_espera(const char *const argv[], const char *saida, long limite_ms);
 const App *app_por_pid(int pid);
 const char *app_bloqueio(const App *a);
 

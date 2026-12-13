@@ -9,6 +9,7 @@
  *     traz a janela existente para a frente.
  */
 #include "toca.h"
+#include "fs.h"
 
 #include <ctype.h>
 #include <stdlib.h>
@@ -25,21 +26,51 @@ static void abre_executar(void);
 
 #define ST_SH(titulo, cmd) { "/bin/st", "-t", titulo, "-e", "/bin/sh", "-c" }
 
+/* apps em src/apps/ */
+void arquivos_abre(void);
+void arquivos_abre_arquivo(const char *p);
+void notas_abre(void);
+void notas_abre_arquivo(const char *p);
+void calculadora_abre(void);
+void relogio_abre(void);
+void paint_abre(void);
+void paint_abre_arquivo(const char *p);
+void imagens_abre(void);
+void imagens_abre_arquivo(const char *p);
+void hex_abre(void);
+void hex_abre_arquivo(const char *p);
+void archive_abre(void);
+void archive_abre_arquivo(const char *p);
+void logs_abre(void);
+void manual_abre(void);
+void dispositivos_abre(void);
+
+#define IC(n) &ic_##n##_16, &ic_##n##_22, &ic_##n##_32, &ic_##n##_48
+#define SISTEMA "Sistema"
+#define UTIL "Utilitários"
+#define GRAF "Gráficos"
+#define AJUDA "Configurações e ajuda"
 const App apps[] = {
-    { "terminal", "Terminal", "Shell BusyBox no st", &ic_terminal_16, &ic_terminal_22, &ic_terminal_32,
-      &ic_terminal_48, { "/bin/st", NULL }, NULL },
-    { "editor", "Editor de texto", "vi do BusyBox, num terminal", &ic_editor_16, &ic_editor_22, &ic_editor_32,
-      &ic_editor_48, { "/bin/st", "-t", "Editor de texto", "-e", "/bin/vi", "/tmp/notas.txt" }, NULL },
-    { "monitor", "Monitor do sistema", "Memória, janelas e processos", &ic_monitor_16, &ic_monitor_22,
-      &ic_monitor_32, &ic_monitor_48, { NULL }, abre_monitor },
-    { "xinfo", "Informações do X", "Extensões e telas do Xfbdev", &ic_servidor_x_16, &ic_servidor_x_22,
-      &ic_servidor_x_32, &ic_servidor_x_48, { "/bin/st", "-t", "Servidor X", "-e", "/bin/xinfo", NULL }, NULL },
-    { "config", "Central de Configurações", "Aparência, áreas e notificações", &ic_config_16, &ic_config_22,
-      &ic_config_32, &ic_config_48, { NULL }, abre_central },
-    { "executar", "Executar comando…", "Alt+F2 · roda programas do /bin", &ic_executar_16, &ic_executar_22,
-      &ic_executar_32, &ic_executar_48, { NULL }, abre_executar },
-    { "sobre", "Sobre o TipOS", "Toca Desktop e o Pytin", &ic_pytin_16, &ic_pytin_22, &ic_pytin_32,
-      &ic_pytin_48, { NULL }, abre_sobre },
+    { "terminal", "Terminal", "Shell BusyBox no st", IC(terminal), { "/bin/st", NULL }, NULL, NULL, SISTEMA },
+    { "arquivos", "Arquivos", "Gerenciador de arquivos", IC(arquivos), { NULL }, arquivos_abre, arquivos_abre_arquivo, SISTEMA },
+    { "monitor", "Monitor do sistema", "Memória, janelas e processos", IC(monitor), { NULL }, abre_monitor, NULL, SISTEMA },
+    { "dispositivos", "Dispositivos", "CPU, memória, vídeo e drivers", IC(dispositivos), { NULL }, dispositivos_abre, NULL, SISTEMA },
+    { "logs", "Logs", "Registros do Toca e diagnóstico do sistema", IC(logs), { NULL }, logs_abre, NULL, SISTEMA },
+    { "xinfo", "Informações do X", "Extensões e telas do Xfbdev", IC(servidor_x),
+      { "/bin/st", "-t", "Servidor X", "-e", "/bin/xinfo", NULL }, NULL, NULL, SISTEMA },
+    { "notas", "Notas", "Anotações e editor de texto", IC(notas), { NULL }, notas_abre, notas_abre_arquivo, UTIL },
+    { "calculadora", "Calculadora", "Básica, científica e programador", IC(calculadora), { NULL }, calculadora_abre, NULL, UTIL },
+    { "relogio", "Relógio", "Relógio, cronômetro e temporizador", IC(relogio), { NULL }, relogio_abre, NULL, UTIL },
+    { "archive", "Archive", "Arquivos .tar e .gz", IC(archive), { NULL }, archive_abre, archive_abre_arquivo, UTIL },
+    { "hex", "Hex", "Editor hexadecimal", IC(hex), { NULL }, hex_abre, hex_abre_arquivo, UTIL },
+    { "editor", "Editor vi", "vi do BusyBox, num terminal", IC(editor),
+      { "/bin/st", "-t", "Editor de texto", "-e", "/bin/vi", "/tmp/notas.txt" }, NULL, NULL, UTIL },
+    { "paint", "Paint", "Desenho e pintura", IC(paint), { NULL }, paint_abre, paint_abre_arquivo, GRAF },
+    { "imagens", "Imagens", "Visualizador de imagens", IC(imagens), { NULL }, imagens_abre, imagens_abre_arquivo, GRAF },
+    { "config", "Central de Configurações", "Aparência, áreas e notificações", IC(config), { NULL }, abre_central, NULL, AJUDA },
+    { "manual", "Manual", "Documentação do TipOS e do Toca", IC(manual), { NULL }, manual_abre, NULL, AJUDA },
+    { "executar", "Executar comando…", "Alt+F2 · programas e arquivos", IC(executar), { NULL }, abre_executar, NULL, AJUDA },
+    { "sobre", "Sobre o TipOS", "Toca Desktop e o Pytin", IC(pytin), { NULL }, abre_sobre, NULL, AJUDA },
 };
 const int n_apps = sizeof apps / sizeof apps[0];
 
@@ -155,6 +186,50 @@ static int lanca(char *const argv[], const char *nome)
     return 0;
 }
 
+/* Roda um programa com stdout/stderr num arquivo e espera até `limite_ms`.
+   Devolve o código de saída, ou -1 se não deu para rodar / estourou o tempo.
+   Mesmo cuidado do lanca(): o filho do fork do OvsbK divide a memória com
+   o Toca, então ele só faz open/dup2/execve/exit por syscalls cruas. */
+static char saida_caminho[256];
+static long sc6(long n, long a, long b, long c)
+{
+    long r;
+    __asm__ volatile("syscall" : "=a"(r) : "a"(n), "D"(a), "S"(b), "d"(c) : "rcx", "r11", "memory");
+    return r;
+}
+
+int app_executa_e_espera(const char *const argv[], const char *saida, long limite_ms)
+{
+    int slot = arg_slot; arg_slot = (arg_slot + 1) % 4;
+    int n = 0;
+    for (; argv[n] && n < 8; n++) {
+        snprintf(arg_buf[slot][n], sizeof arg_buf[slot][n], "%s", argv[n]);
+        arg_vet[slot][n] = arg_buf[slot][n];
+    }
+    arg_vet[slot][n] = NULL;
+    snprintf(saida_caminho, sizeof saida_caminho, "%s", saida);
+    unlink(saida_caminho);
+    xp_flush(&T.x);
+    long pid = sc(57 /* fork */, 0, 0, 0);
+    if (pid == 0) {
+        long fd = sc6(2 /* open */, (long)saida_caminho, 01 | 0100 | 01000 /* WRONLY|CREAT|TRUNC */, 0644);
+        if (fd >= 0) { sc6(33 /* dup2 */, fd, 1, 0); sc6(33, fd, 2, 0); }
+        sc(59 /* execve */, (long)arg_vet[slot][0], (long)arg_vet[slot], (long)env_filho);
+        sc(60 /* exit */, 127, 0, 0);
+        for (;;) {}
+    }
+    if (pid < 0) return -1;
+    long t0 = agora_ms();
+    for (;;) {
+        int st = 0;
+        long r = sc(61 /* wait4 */, pid, (long)&st, 1 /* WNOHANG */);
+        if (r == pid) return (st >> 8) & 0xff;
+        if (r < 0) return -1;
+        if (agora_ms() - t0 > limite_ms) return -1;
+        usleep(50000);
+    }
+}
+
 void apps_reaper(void)
 {
     for (int k = 0; k < 8; k++) {
@@ -238,11 +313,12 @@ void app_executa_linha(const char *linha)
 }
 
 /* ================================================================ internos */
-static Interno *internos[8];
+#define MAX_INTERNOS 24
+static Interno *internos[MAX_INTERNOS];
 
 static Interno *acha_interno(const App *a)
 {
-    for (int i = 0; i < 8; i++) if (internos[i] && internos[i]->app == a) return internos[i];
+    for (int i = 0; i < MAX_INTERNOS; i++) if (internos[i] && internos[i]->app == a) return internos[i];
     return NULL;
 }
 
@@ -270,35 +346,65 @@ static Interno *novo_interno(const App *a, int w, int h)
         return NULL;
     }
     xp_prop(&T.x, in->tela.win, T.a_net_name, T.a_utf8, 8, a->nome, (int)strlen(a->nome));
-    for (int i = 0; i < 8; i++) if (!internos[i]) { internos[i] = in; break; }
+    int vaga = 0;
+    for (int i = 0; i < MAX_INTERNOS; i++) if (!internos[i]) { internos[i] = in; vaga = 1; break; }
+    if (!vaga) {
+        tela_destroi(&in->tela);
+        free(in);
+        notif_envia("Janelas demais", "Feche algum app do Toca para abrir outro.", &ic_info_32);
+        return NULL;
+    }
     return in;
 }
+
+Interno *interno_novo(const App *a, int w, int h) { return novo_interno(a, w, h); }
+Interno *interno_do_app(const App *a) { return acha_interno(a); }
 
 static void mostra_interno(Interno *in)
 {
     if (in->desenha) in->desenha(in);
     tela_suja_tudo(&in->tela);
     wm_gerencia(in->tela.win, in);
-    tela_envia(&in->tela);
+    if (in->quadro) ui_executa(in);
+    else tela_envia(&in->tela);
 }
+
+void interno_mostra(Interno *in) { mostra_interno(in); }
 
 static Interno *interno_por_janela(XId w)
 {
-    for (int i = 0; i < 8; i++) {
+    for (int i = 0; i < MAX_INTERNOS; i++) {
         Interno *in = internos[i];
         if (!in) continue;
-        if (in->tela.win == w) {
-            if (!cliente_de(in)) { free(in); internos[i] = NULL; return NULL; } /* fechado */
-            return in;
-        }
+        if (in->tela.win == w) return cliente_de(in) ? in : NULL;
     }
     return NULL;
 }
 
 static void atualiza(Interno *in)
 {
+    if (in->quadro) { ui_executa(in); return; }
     if (in->desenha) in->desenha(in);
     tela_envia(&in->tela);
+}
+
+void interno_redesenha(Interno *in) { atualiza(in); }
+
+void interno_titulo(Interno *in, const char *titulo)
+{
+    xp_prop(&T.x, in->tela.win, T.a_net_name, T.a_utf8, 8, titulo, (int)strlen(titulo));
+    Cliente *c = cliente_de(in);
+    if (c) {
+        snprintf(c->titulo, sizeof c->titulo, "%s", titulo);
+        wm_redesenha_deco(c);
+        painel_redesenha();
+    }
+}
+
+void interno_fecha(Interno *in)
+{
+    Cliente *c = cliente_de(in);
+    if (c) wm_fecha(c);
 }
 
 /* -------------------------------------------------- widgets simples */
@@ -307,7 +413,7 @@ typedef struct { Ret r; int id; } Alvo;
 static Alvo alvos_buf[8][MAX_ALVOS];
 static int n_alvos[8];
 
-static int idx_interno(Interno *in) { for (int i = 0; i < 8; i++) if (internos[i] == in) return i; return 0; }
+static int idx_interno(Interno *in) { for (int i = 0; i < 8; i++) if (internos[i] == in) return i; return 0; } /* só os 8 primeiros usam alvos */
 static void alvos_zera(Interno *in) { n_alvos[idx_interno(in)] = 0; }
 static void alvo(Interno *in, int x, int y, int w, int h, int id)
 {
@@ -667,18 +773,33 @@ static void abre_sobre(void)
 
 void interno_fechado(Interno *in)
 {
-    for (int i = 0; i < 8; i++)
+    for (int i = 0; i < MAX_INTERNOS; i++)
         if (internos[i] == in) internos[i] = NULL;
+    if (in->fechando) in->fechando(in);
     in->tela.win = 0;           /* já destruída com a moldura */
     tela_destroi(&in->tela);
+    if (in->dlg) { free(in->dlg); in->dlg = NULL; }
+    free(in->ui);
+    free(in->anterior);
     free(in);
 }
 
+Cliente *interno_cliente(Interno *in) { return cliente_de(in); }
+
+int interno_eh_janela(XId w) { return interno_por_janela(w) != NULL; }
 /* ================================================================ eventos */
 int interno_evento(XEvento *e)
 {
     Interno *in = interno_por_janela(e->janela);
     if (!in) return 0;
+    if (in->quadro) {
+        /* movimento: só o último da fila importa (cada quadro custa) */
+        if (e->tipo == XE_MOVIMENTO) {
+            XEvento prox;
+            if (xp_espia(&T.x, &prox) && prox.tipo == XE_MOVIMENTO && prox.janela == e->janela) return 1;
+        }
+        return ui_evento(in, e);
+    }
     switch (e->tipo) {
     case XE_EXPOSE: tela_expose(&in->tela, e->x, e->y, e->w, e->h); break;
     case XE_BOTAO: if (in->clique) in->clique(in, e->x, e->y, e->det); break;
@@ -688,40 +809,100 @@ int interno_evento(XEvento *e)
     }
     return 1;
 }
-
 void interno_tick(void)
 {
-    for (int i = 0; i < 8; i++) {
+    for (int i = 0; i < MAX_INTERNOS; i++) {
         Interno *in = internos[i];
         if (!in) continue;
-        if (!cliente_de(in)) { free(in); internos[i] = NULL; continue; }
+        if (!cliente_de(in)) continue;
         if (in->tick) in->tick(in);
+        if (in->quadro && in->ui && in->ui->precisa_tick) ui_executa(in);
     }
 }
-
 /* ================================================================ Executar */
 static Tela tx;
 static int ex_aberto, ex_sel;
 static char ex_txt[128];
 static const App *ex_sug[6];
 static int ex_n;
+/* Toca Busca: a mesma caixa do Alt+F2 também acha arquivos.
+   O índice é montado ao abrir: o initramfs não muda, então ele é lido
+   uma vez; o /tmp é relido a cada abertura. */
+#define EX_MAX_IDX 4000
+#define EX_MAX_ARQ 4
+static char *ex_idx[EX_MAX_IDX];
+static int ex_nidx, ex_nfixo;
+static const char *ex_arq[EX_MAX_ARQ];
+static int ex_narq;
 #define EX_W 540
 #define EX_TOPO 58
 #define EX_ITEM 36
 
+static void ex_indexa(const char *dir, int prof)
+{
+    Entrada *e;
+    int n = fs_lista(dir, &e);
+    if (n <= 0) return;
+    for (int i = 0; i < n && ex_nidx < EX_MAX_IDX; i++) {
+        if (e[i].nome[0] == '.') continue;
+        char c[512];
+        fs_junta(c, sizeof c, dir, e[i].nome);
+        if (!strcmp(c, "/dev") || !strcmp(c, "/sys") || !strcmp(c, "/proc")) continue;
+        ex_idx[ex_nidx++] = strdup(c);
+        if (e[i].dir && prof < 6) ex_indexa(c, prof + 1);
+    }
+    free(e);
+}
+
+static void ex_reindexa(void)
+{
+    if (!ex_nfixo) {
+        Entrada *e;
+        int n = fs_lista("/", &e);
+        for (int i = 0; i < n && ex_nidx < EX_MAX_IDX; i++) {
+            if (!strcmp(e[i].nome, "tmp") || e[i].nome[0] == '.') continue;
+            char c[128];
+            fs_junta(c, sizeof c, "/", e[i].nome);
+            if (!strcmp(c, "/dev") || !strcmp(c, "/sys") || !strcmp(c, "/proc")) continue;
+            ex_idx[ex_nidx++] = strdup(c);
+            if (e[i].dir) ex_indexa(c, 1);
+        }
+        if (n > 0) free(e);
+        ex_nfixo = ex_nidx;
+        LOG("busca: %d itens fixos no índice\n", ex_nfixo);
+    }
+    for (int i = ex_nfixo; i < ex_nidx; i++) free(ex_idx[i]);
+    ex_nidx = ex_nfixo;
+    ex_indexa("/tmp", 1);
+}
+
+static int ex_total(void) { return ex_n + ex_narq + (ex_txt[0] ? 1 : 0); }
+
 static void ex_sugestoes(void)
 {
-    ex_n = 0;
+    ex_n = 0; ex_narq = 0;
     char low[128]; int k = 0;
     for (; ex_txt[k] && k < 127; k++) low[k] = (char)tolower((unsigned char)ex_txt[k]);
     low[k] = 0;
-    for (int i = 0; i < n_apps && ex_n < 5; i++) {
+    int max_apps = low[0] ? 3 : 5;
+    for (int i = 0; i < n_apps && ex_n < max_apps; i++) {
         char nome[96]; int j = 0;
         for (; apps[i].nome[j] && j < 95; j++) nome[j] = (char)tolower((unsigned char)apps[i].nome[j]);
         nome[j] = 0;
         if (!low[0] || strstr(nome, low) || strstr(apps[i].id, low)) ex_sug[ex_n++] = &apps[i];
     }
-    if (ex_sel >= ex_n + (low[0] ? 1 : 0)) ex_sel = 0;
+    /* arquivos: só com 2+ letras e sem espaço (com espaço é comando) */
+    if (k >= 2 && !strchr(low, ' ')) {
+        /* primeiro o que começa com o texto, depois o que contém */
+        for (int passo = 0; passo < 2; passo++)
+            for (int i = ex_nidx - 1; i >= 0 && ex_narq < EX_MAX_ARQ; i--) {
+                const char *nm = fs_nome(ex_idx[i]);
+                const char *a = strcasestr(nm, low);
+                if (!a || (passo == 0) != (a == nm)) continue;
+                ex_arq[ex_narq++] = ex_idx[i];
+            }
+    }
+    if (ex_sel >= ex_total()) ex_sel = 0;
 }
 
 static void ex_desenha(void)
@@ -739,10 +920,10 @@ static void ex_desenha(void)
         pc_retangulo(s, 69 + tw, 20, 2, 18, d->c1);
     } else {
         pc_retangulo(s, 68, 20, 2, 18, d->c1);
-        pc_texto(s, &fonte_ui, 76, 34, "Digite um comando ou o nome de um aplicativo…", pc_pre(0x80ffffffu));
+        pc_texto(s, &fonte_ui, 76, 34, "Digite um comando, um aplicativo ou um arquivo…", pc_pre(0x80ffffffu));
     }
     int y = EX_TOPO;
-    int total = ex_n + (ex_txt[0] ? 1 : 0);
+    int total = ex_total();
     for (int i = 0; i < total; i++) {
         int sel = i == ex_sel;
         if (sel) {
@@ -756,6 +937,12 @@ static void ex_desenha(void)
             pc_texto(s, &fonte_ui_negrito, 52, y + 22, ex_sug[i]->nome, 0xffffffffu);
             pc_texto_corte(s, &fonte_pequena, 260, y + 22, bloq ? bloq : ex_sug[i]->desc,
                            pc_pre(0xc0dfe6f0u), W - 280);
+        } else if (i < ex_n + ex_narq) {
+            const char *c = ex_arq[i - ex_n];
+            const App *ap = fs_eh_dir(c) ? app_por_id("arquivos") : assoc_app(c);
+            pc_icone(s, ap ? ap->ic22 : &ic_arquivos_22, 18, y + 6, 255);
+            pc_texto_corte(s, &fonte_ui_negrito, 52, y + 22, fs_nome(c), 0xffffffffu, 200);
+            pc_texto_corte(s, &fonte_pequena, 260, y + 22, c, pc_pre(0xc0dfe6f0u), W - 280);
         } else {
             pc_icone(s, &ic_terminal_22, 18, y + 6, 255);
             snprintf(l, sizeof l, "Executar \"%s\"", ex_txt);
@@ -766,7 +953,7 @@ static void ex_desenha(void)
     tela_suja_tudo(&tx);
 }
 
-static int ex_altura(void) { int t = ex_n + (ex_txt[0] ? 1 : 0); return EX_TOPO + t * EX_ITEM + 8; }
+static int ex_altura(void) { return EX_TOPO + ex_total() * EX_ITEM + 8; }
 
 static void ex_recria(void)
 {
@@ -795,6 +982,7 @@ void executar_abre(void)
     menu_fecha();
     popup_fecha();
     ex_txt[0] = 0; ex_sel = 0;
+    ex_reindexa();
     ex_sugestoes();
     tx.fundo = 0xff1c2433u;
     if (tela_cria(&tx, T.x.raiz, (T.W - EX_W) / 2, 70, EX_W, ex_altura(), 1, 1,
@@ -815,8 +1003,11 @@ static void ex_confirma(void)
     snprintf(linha, sizeof linha, "%s", ex_txt);
     int sel = ex_sel;
     const App *a = sel < ex_n ? ex_sug[sel] : NULL;
+    char arq[512] = "";
+    if (sel >= ex_n && sel < ex_n + ex_narq) snprintf(arq, sizeof arq, "%s", ex_arq[sel - ex_n]);
     ex_fecha();
     if (a) app_abre(a);
+    else if (arq[0]) { LOG("busca: abrindo %s\n", arq); assoc_abre(arq); }
     else app_executa_linha(linha);
 }
 
@@ -837,12 +1028,12 @@ int executar_evento(XEvento *e)
     case XE_BOTAO: {
         if (e->x < 0 || e->y < 0 || e->x >= EX_W || e->y >= tx.s->h) { ex_fecha(); break; }
         int i = (e->y - EX_TOPO) / EX_ITEM;
-        if (e->y >= EX_TOPO && i < ex_n + (ex_txt[0] ? 1 : 0)) { ex_sel = i; ex_confirma(); }
+        if (e->y >= EX_TOPO && i < ex_total()) { ex_sel = i; ex_confirma(); }
         break;
     }
     case XE_MOVIMENTO: {
         int i = (e->y - EX_TOPO) / EX_ITEM;
-        if (e->y >= EX_TOPO && e->x >= 0 && e->x < EX_W && i < ex_n + (ex_txt[0] ? 1 : 0) && i != ex_sel) {
+        if (e->y >= EX_TOPO && e->x >= 0 && e->x < EX_W && i < ex_total() && i != ex_sel) {
             ex_sel = i; ex_desenha(); tela_envia(&tx);
         }
         break;
@@ -850,7 +1041,7 @@ int executar_evento(XEvento *e)
     case XE_TECLA: {
         int shift = e->estado & 1;
         uint32_t ks = xp_keysym(&T.x, e->det, shift);
-        int total = ex_n + (ex_txt[0] ? 1 : 0);
+        int total = ex_total();
         if (ks == 0xff1b) { ex_fecha(); break; }
         if (ks == 0xff0d || ks == 0xff8d) { if (total) ex_confirma(); break; }
         if (ks == 0xff54) { if (total) ex_sel = (ex_sel + 1) % total; ex_desenha(); tela_envia(&tx); break; }

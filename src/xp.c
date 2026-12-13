@@ -232,6 +232,23 @@ int xp_proximo(XConn *c, XEvento *e)
     }
 }
 
+int xp_espia(XConn *c, XEvento *e)
+{
+    /* puxa para a fila o que já chegou no socket, sem bloquear */
+    for (;;) {
+        struct pollfd p = { c->fd, POLLIN, 0 };
+        if (poll(&p, 1, 0) <= 0 || !(p.revents & POLLIN)) break;
+        uint8_t cab[32]; uint8_t *r = NULL;
+        int k = le_pacote(c, cab, &r);
+        if (k < 0) break;
+        if (k == 1) free(r);
+        if (k == 0) break;
+    }
+    if (c->fila_ini == c->fila_fim) return 0;
+    *e = c->fila[c->fila_ini];
+    return 1;
+}
+
 int xp_tenta(XConn *c, XEvento *e)
 {
     if (!xp_ha_evento(c)) return 0;
@@ -779,6 +796,18 @@ uint32_t xp_keysym(XConn *c, int kc, int shift)
     /* letra minúscula com shift sem coluna 2: converte */
     if (shift && s == l[0] && s >= 'a' && s <= 'z') s -= 32;
     return s;
+}
+
+int xp_ponteiro_filho(XConn *c, int *x, int *y, XId *filho)
+{
+    uint8_t *b = pede(c, 8);
+    put8(b, 0, 38); put16(b, 2, 2); put32(b, 4, c->raiz);
+    uint8_t *r = espera_resposta(c);
+    if (!r) return -1;
+    *x = (int16_t)get16(r, 16); *y = (int16_t)get16(r, 18);
+    *filho = get32(r, 12);
+    free(r);
+    return 0;
 }
 
 int xp_ponteiro(XConn *c, int *x, int *y)

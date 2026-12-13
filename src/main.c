@@ -19,6 +19,48 @@
 
 Toca T;
 
+/* ------------------------------------------------------------ log
+   Vai para o stderr (serial do TipOS) e fica num anel em memória que o
+   Toca Logs mostra: o OvsbK não tem klogctl nem /dev/kmsg. */
+#include <stdarg.h>
+#define LOG_LINHAS 400
+static char *log_anel[LOG_LINHAS];
+static int log_n;
+
+void toca_log_registra(const char *linha)
+{
+    int i = log_n % LOG_LINHAS;
+    free(log_anel[i]);
+    log_anel[i] = strdup(linha);
+    log_n++;
+}
+
+int toca_log_linhas(const char **linhas, int max)
+{
+    int total = log_n < LOG_LINHAS ? log_n : LOG_LINHAS;
+    if (total > max) total = max;
+    int ini = log_n - total;
+    for (int k = 0; k < total; k++) linhas[k] = log_anel[(ini + k) % LOG_LINHAS];
+    return total;
+}
+
+void toca_log(const char *fmt, ...)
+{
+    char l[512];
+    long t = 0;
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) == 0) t = (long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+    int k = snprintf(l, sizeof l, "[%5ld.%03ld] ", t / 1000, t % 1000);
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(l + k, sizeof l - k, fmt, ap);
+    va_end(ap);
+    fprintf(stderr, "[toca] %s", l + k);
+    int n = (int)strlen(l);
+    if (n && l[n - 1] == '\n') l[n - 1] = 0;
+    toca_log_registra(l);
+}
+
 long agora_ms(void)
 {
     struct timespec ts;
@@ -110,7 +152,7 @@ static void despacha(XEvento *e)
     if (e->tipo == XE_TECLA) {
         if (sair_evento(e) || executar_evento(e) || menu_evento(e) || popup_evento(e)) return;
         if (e->janela == T.x.raiz) { tecla(e); return; }
-        /* teclas nos apps internos */
+        interno_evento(e);   /* teclas nos apps internos */
         return;
     }
     if (sair_evento(e)) return;
@@ -119,6 +161,7 @@ static void despacha(XEvento *e)
     if (menu_evento(e)) return;
     if (painel_evento(e)) return;
     if (notif_evento(e)) return;
+    if (notas_evento(e)) return;   /* notas fixadas na área de trabalho */
     if (e->tipo == XE_BOTAO && e->janela == T.x.raiz && !wm_por_janela(e->filha)) {
         /* clique direto no fundo (sem janela filha embaixo) */
         if (!e->filha) { raiz_botao(e); return; }
@@ -130,6 +173,7 @@ static void despacha(XEvento *e)
     if (e->tipo == XE_MAPPING) { xp_mapa_teclado(&T.x); return; }
     /* apps internos recebem os próprios eventos; o WM cuida do resto */
     if (e->tipo == XE_EXPOSE || e->tipo == XE_MOVIMENTO || e->tipo == XE_SAI ||
+        (e->tipo == XE_BOTAO_SOLTO && interno_eh_janela(e->janela)) ||
         (e->tipo == XE_BOTAO && !wm_por_janela(e->janela))) {
         if (interno_evento(e)) return;
     }

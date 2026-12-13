@@ -16,12 +16,17 @@
 #define SEP_H 11
 #define RODAPE_H 40
 
-static const char *ordem[] = { "terminal", "editor", "monitor", "xinfo", "config", "executar", "sobre" };
+static const char *ordem[] = { "terminal", "arquivos", "notas", "monitor", "config", "executar", "sobre" };
 #define N_ORDEM 7
 
 static Tela tm;
 static int aberto, hover = -1, sel_teclado = -1;
+static int aba, hover_aba = -1, rol_apps;
+#define ABA_H 34
+#define LIN_APP 30
 static int item_y[N_ORDEM + 1];
+/* aba Aplicativos: linhas desenhadas neste quadro (y e app; -1 = título) */
+static int ap_y[48], ap_app[48], ap_n, ap_y0, ap_y1, ap_total;
 
 int menu_aberto(void) { return aberto; }
 
@@ -54,9 +59,62 @@ static void desenha_menu(void)
     pc_texto(s, &fonte_titulo, x0 + 66, 38, "Olá, user!", 0xff222a38u);
     pc_texto(s, &fonte_pequena, x0 + 67, 56, "TipOS · kernel OvsbK · Toca Desktop", 0xff5c6678u);
 
-    int y = CAB_H + 2;
-    for (int i = 0; i < total_itens(); i++) {
+    /* abas (Kickoff): Favoritos | Aplicativos */
+    static const char *rot_abas[] = { "Favoritos", "Aplicativos" };
+    int ay = CAB_H + 2, aw = (W - x0 - 10) / 2;
+    for (int k = 0; k < 2; k++) {
+        int ax = x0 + k * aw;
+        if (k == aba) {
+            pc_arredondado(s, ax + 2, ay, aw - 4, ABA_H - 4, 6, d->c1, d->c2);
+            pc_arredondado(s, ax + 3, ay + 1, aw - 6, (ABA_H - 4) / 2, 5, pc_pre(0x50ffffffu), pc_pre(0x10ffffffu));
+        } else if (k == hover_aba) {
+            pc_arredondado(s, ax + 2, ay, aw - 4, ABA_H - 4, 6, pc_pre(0x30283040u), pc_pre(0x18283040u));
+        }
+        int tw = pc_largura(&fonte_ui_negrito, rot_abas[k]);
+        pc_texto(s, &fonte_ui_negrito, ax + (aw - tw) / 2, ay + 20, rot_abas[k], k == aba ? 0xffffffffu : 0xff222a38u);
+    }
+    int y = CAB_H + 2 + ABA_H;
+    int y_rodape = H - 10 - RODAPE_H - SEP_H;
+    if (aba == 1) {
+        /* todos os apps, por categoria, com rolagem */
+        ap_y0 = y; ap_y1 = y_rodape; ap_n = 0;
+        pc_recorte(s, x0, ap_y0, W - x0 - 4, ap_y1 - ap_y0);
+        const char *cat = NULL;
+        int yy = ap_y0 - rol_apps;
+        for (int i = 0; i < n_apps; i++) {
+            if (!cat || strcmp(cat, apps[i].categoria)) {
+                cat = apps[i].categoria;
+                pc_texto(s, &fonte_pequena, x0 + 6, yy + 16, cat, 0xff6a7486u);
+                pc_linha_h(s, x0 + 8 + pc_largura(&fonte_pequena, cat) + 6, yy + 11, W - x0 - 30 - pc_largura(&fonte_pequena, cat), pc_pre(0x30283040u));
+                yy += 22;
+            }
+            if (ap_n < 48) { ap_y[ap_n] = yy; ap_app[ap_n] = i; ap_n++; }
+            int hov = hover == 100 + i;
+            if (hov) {
+                pc_arredondado(s, x0, yy + 1, W - x0 - 10, LIN_APP - 2, 6, d->c1, d->c2);
+                pc_arredondado(s, x0 + 1, yy + 2, W - x0 - 12, (LIN_APP - 2) / 2, 5, pc_pre(0x50ffffffu), pc_pre(0x10ffffffu));
+            }
+            const char *bloq = app_bloqueio(&apps[i]);
+            if (bloq) pc_icone_cinza(s, apps[i].ic22, x0 + 10, yy + 4, 200);
+            else pc_icone(s, apps[i].ic22, x0 + 10, yy + 4, 255);
+            pc_texto(s, &fonte_ui_negrito, x0 + 42, yy + 20, apps[i].nome, hov ? 0xffffffffu : 0xff222a38u);
+            int nw = pc_largura(&fonte_ui_negrito, apps[i].nome);
+            pc_texto_corte(s, &fonte_pequena, x0 + 50 + nw, yy + 20, bloq ? "em uso" : apps[i].desc,
+                           hov ? pc_pre(0xd8ffffffu) : 0xff6a7486u, W - x0 - 66 - nw);
+            yy += LIN_APP;
+        }
+        ap_total = yy + rol_apps - ap_y0;
+        pc_sem_recorte(s);
+        if (ap_total > ap_y1 - ap_y0) {
+            int th = (ap_y1 - ap_y0) * (ap_y1 - ap_y0) / ap_total;
+            int ty = ap_y0 + (ap_y1 - ap_y0 - th) * rol_apps / (ap_total - (ap_y1 - ap_y0));
+            pc_arredondado(s, W - 9, ty, 5, th, 2, pc_pre(0x60283040u), pc_pre(0x60283040u));
+        }
+        y = y_rodape;
+    }
+    for (int i = aba == 1 ? N_ORDEM : 0; i < total_itens(); i++) {
         if (i == N_ORDEM) {
+            y = y_rodape;
             pc_linha_h(s, x0 + 6, y + SEP_H / 2, W - x0 - 22, pc_pre(0x30283040u));
             y += SEP_H;
         }
@@ -86,12 +144,13 @@ static void desenha_menu(void)
     tela_suja_tudo(&tm);
 }
 
-static int altura_menu(void) { return CAB_H + 2 + N_ORDEM * ITEM_H + SEP_H + RODAPE_H + 10; }
+static int altura_menu(void) { return CAB_H + 2 + ABA_H + N_ORDEM * ITEM_H + SEP_H + RODAPE_H + 10; }
 
 static void executa_item(int i)
 {
     menu_fecha();
-    if (i < N_ORDEM) app_abre(app_por_id(ordem[i]));
+    if (i >= 100 && i < 100 + n_apps) app_abre(&apps[i - 100]);
+    else if (i < N_ORDEM) app_abre(app_por_id(ordem[i]));
     else sair_abre();
 }
 
@@ -118,7 +177,7 @@ void menu_abre(void)
         r[4 * n] = 0; r[4 * n + 1] = 5; r[4 * n + 2] = MENU_W; r[4 * n + 3] = h - 10; n++;
         xp_forma_retangulos(&T.x, tm.win, 0, r, n);
     }
-    aberto = 1; hover = -1; sel_teclado = -1;
+    aberto = 1; hover = -1; sel_teclado = -1; hover_aba = -1; rol_apps = 0;
     desenha_menu();
     xp_mapeia(&T.x, tm.win);
     tela_envia(&tm);
@@ -137,10 +196,22 @@ void menu_fecha(void)
     painel_redesenha();
 }
 
+static int aba_em(int x, int y)
+{
+    int x0 = FAIXA + 10, aw = (MENU_W - x0 - 10) / 2;
+    if (y < CAB_H + 2 || y >= CAB_H + 2 + ABA_H || x < x0 || x >= x0 + 2 * aw) return -1;
+    return (x - x0) / aw;
+}
+
 static int item_em(int x, int y)
 {
-    if (x < FAIXA || x >= MENU_W || y < CAB_H) return -1;
-    for (int i = 0; i < total_itens(); i++) {
+    if (x < FAIXA || x >= MENU_W || y < CAB_H + 2 + ABA_H) return -1;
+    if (aba == 1 && y >= ap_y0 && y < ap_y1) {
+        for (int k = 0; k < ap_n; k++)
+            if (y >= ap_y[k] && y < ap_y[k] + LIN_APP) return 100 + ap_app[k];
+        return -1;
+    }
+    for (int i = aba == 1 ? N_ORDEM : 0; i < total_itens(); i++) {
         int h = i == N_ORDEM ? RODAPE_H : ITEM_H;
         if (y >= item_y[i] && y < item_y[i] + h) return i;
     }
@@ -160,11 +231,25 @@ int menu_evento(XEvento *e)
         tela_expose(&tm, e->x, e->y, e->w, e->h);
         break;
     case XE_MOVIMENTO: {
-        int i = item_em(e->x, e->y);
-        if (i != hover) { hover = i; sel_teclado = -1; desenha_menu(); tela_envia(&tm); }
+        int i = item_em(e->x, e->y), a = aba_em(e->x, e->y);
+        if (i != hover || a != hover_aba) { hover = i; hover_aba = a; sel_teclado = -1; desenha_menu(); tela_envia(&tm); }
         break;
     }
     case XE_BOTAO:
+        if ((e->det == 4 || e->det == 5) && aba == 1) {
+            rol_apps += e->det == 5 ? 60 : -60;
+            int max = ap_total - (ap_y1 - ap_y0);
+            if (rol_apps > max) rol_apps = max;
+            if (rol_apps < 0) rol_apps = 0;
+            hover = item_em(e->x, e->y);
+            desenha_menu(); tela_envia(&tm);
+            break;
+        }
+        if (aba_em(e->x, e->y) >= 0 && e->det == 1) {
+            aba = aba_em(e->x, e->y); rol_apps = 0; hover = -1;
+            desenha_menu(); tela_envia(&tm);
+            break;
+        }
         if (e->x < 0 || e->y < 0 || e->x >= MENU_W || e->y >= h) {
             /* clique fora: fecha (no botão do Pytin, só fecha) */
             menu_fecha();

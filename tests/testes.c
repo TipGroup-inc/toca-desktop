@@ -13,6 +13,8 @@
 #include <unistd.h>
 
 #include "toca.h"
+#include "zip.h"
+#include "vetores_zip.h"
 
 Toca T; /* conf.c usa o estado global */
 
@@ -177,6 +179,76 @@ static void testa_alocador(void)
     free(e);
 }
 
+/* ---- kit de interface (ui.c): simula quadros de apertar e soltar ---- */
+static Ui uit;
+static void quadro_ui(Sup *s) { uit.s = s; uit.prox_id = 1; uit.quente = 0; uit.foco_texto = 0; }
+static void fim_quadro(void) { uit.apertou = uit.soltou = uit.duplo = uit.roda = 0; uit.ks = 0; uit.ch = 0; }
+
+static void testa_ui(void)
+{
+    Sup *s = sup_nova(400, 300);
+    int sel = 0;
+    static const char *abas[] = { "Básica", "Científica", "Programador" };
+    /* apertar no meio da 2ª aba ("Básica" vai de 10 a 75, "Científica" de 77 a 159) */
+    uit.mx = 118; uit.my = 26; uit.apertou = 1; uit.segurando = 1;
+    quadro_ui(s); int r = ui_abas(&uit, 10, 8, 380, abas, 3, &sel); fim_quadro();
+    CONFERE(r == 0 && sel == 0, "aba não troca no apertar");
+    uit.soltou = 1; uit.segurando = 0;
+    quadro_ui(s); r = ui_abas(&uit, 10, 8, 380, abas, 3, &sel); fim_quadro();
+    CONFERE(r == 1 && sel == 1, "aba troca ao soltar (sel=%d r=%d)", sel, r);
+    /* botão: apertar dentro e soltar fora não conta */
+    uit.mx = 50; uit.my = 50; uit.apertou = 1; uit.segurando = 1;
+    quadro_ui(s); r = ui_botao(&uit, 40, 40, 80, 30, "OK", NULL); fim_quadro();
+    uit.mx = 300; uit.soltou = 1; uit.segurando = 0;
+    quadro_ui(s); r = ui_botao(&uit, 40, 40, 80, 30, "OK", NULL); fim_quadro();
+    CONFERE(r == 0, "soltar fora do botão não clica");
+    /* campo de texto: foco, digitação, backspace, Enter */
+    char buf[32] = "abc";
+    uit.mx = 60; uit.my = 110; uit.apertou = 1; uit.segurando = 1;
+    quadro_ui(s); ui_campo(&uit, 20, 100, 200, buf, sizeof buf); fim_quadro();
+    uit.soltou = 1; uit.segurando = 0;
+    quadro_ui(s); ui_campo(&uit, 20, 100, 200, buf, sizeof buf); fim_quadro();
+    uit.cursor = 3;
+    const char *tec = "de";
+    for (int i = 0; tec[i]; i++) {
+        uit.ks = (uint32_t)tec[i]; uit.ch = tec[i];
+        quadro_ui(s); ui_campo(&uit, 20, 100, 200, buf, sizeof buf); fim_quadro();
+    }
+    CONFERE(!strcmp(buf, "abcde"), "digitação no campo (%s)", buf);
+    uit.ks = UI_TECLA_BS;
+    quadro_ui(s); ui_campo(&uit, 20, 100, 200, buf, sizeof buf); fim_quadro();
+    CONFERE(!strcmp(buf, "abcd"), "backspace (%s)", buf);
+    uit.ks = UI_TECLA_ENTER;
+    quadro_ui(s); r = ui_campo(&uit, 20, 100, 200, buf, sizeof buf); fim_quadro();
+    CONFERE(r == 1, "Enter no campo devolve 1");
+    /* campo com foco pedido e texto inicial: digitar substitui tudo */
+    char nome[32] = "novo.txt";
+    uit.foco_pedido = 1;
+    quadro_ui(s); ui_campo(&uit, 20, 150, 200, nome, sizeof nome); fim_quadro();
+    uit.ks = 'x'; uit.ch = 'x';
+    quadro_ui(s); ui_campo(&uit, 20, 150, 200, nome, sizeof nome); fim_quadro();
+    CONFERE(!strcmp(nome, "x"), "texto selecionado é substituído (%s)", nome);
+    sup_libera(s);
+}
+
+static void testa_zip(void)
+{
+    uint8_t *g = NULL;
+    long n = zip_gunzip(vet_gz, sizeof vet_gz, &g, 1 << 20);
+    CONFERE(n == (long)sizeof vet_txt && !memcmp(g, vet_txt, sizeof vet_txt), "gunzip de dados do zlib (dinâmico) %ld", n);
+    free(g);
+    uint8_t buf[8192];
+    n = zip_zlib_descompacta(vet_zlib, sizeof vet_zlib, buf, sizeof buf);
+    CONFERE(n == (long)sizeof vet_txt && !memcmp(buf, vet_txt, sizeof vet_txt), "inflate zlib %ld", n);
+    uint8_t *c = NULL;
+    long k = zip_zlib_compacta(vet_txt, sizeof vet_txt, &c);
+    CONFERE(k > 0 && k < (long)sizeof vet_txt, "deflate compacta (%ld de %zu)", k, sizeof vet_txt);
+    n = zip_zlib_descompacta(c, (size_t)k, buf, sizeof buf);
+    CONFERE(n == (long)sizeof vet_txt && !memcmp(buf, vet_txt, sizeof vet_txt), "ida e volta deflate/inflate");
+    free(c);
+    CONFERE(zip_crc32(0, (const uint8_t *)"123456789", 9) == 0xcbf43926u, "crc32 de referência");
+}
+
 int main(void)
 {
     testa_cores();
@@ -185,6 +257,8 @@ int main(void)
     testa_protocolo();
     testa_config();
     testa_alocador();
+    testa_ui();
+    testa_zip();
     printf("%d verificações, %d falha(s)\n", total, falhas);
     return falhas ? 1 : 0;
 }
