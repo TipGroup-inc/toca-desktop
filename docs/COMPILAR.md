@@ -18,8 +18,8 @@ make FONTES_NOTO=/caminho/das/fontes   # se a Noto não estiver em /usr/share/fo
 make testes                            # testes do host (pincel, protocolo, config, alocador)
 ```
 
-O `build/toca` sai como ELF64 **ET_EXEC** em `0x3A000000` e o
-`build/toca-notifica` em `0x3B800000`. No OvsbK cada binário precisa de
+O `build/toca` sai como ELF64 **ET_EXEC** em `0x28000000` e o
+`build/toca-notifica` em `0x2A000000`. No OvsbK cada binário precisa de
 um endereço fixo livre (ver `docs/RELATORIO-TECNICO.md`).
 
 ## TipOS com o Toca

@@ -187,7 +187,7 @@ boot.
   `TIPOS_TOCA_NOTIFICA` e adiciona `rerun-if-changed`.
 - **`initramfs.rs`:** duas entradas `InitFile`, `/bin/toca`
   (`include_bytes!(env!("TIPOS_TOCA"))`) e `/bin/toca-notifica`.
-  Os binários são ET_EXEC estáticos musl em `0x3A000000` e `0x3B800000`,
+  Os binários são ET_EXEC estáticos musl em `0x28000000` e `0x2A000000`,
   faixas livres no mapa atual.
 
 ## U1/U2 — tipsh

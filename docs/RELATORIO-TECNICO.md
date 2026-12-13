@@ -132,7 +132,7 @@ para entrada de mouse e teclado (`mouse_move`, `mouse_button`,
 | 10 | O st não define título | fvwm mostrava "Untitled" | título vem do app lançado (`_NET_WM_PID`) |
 | 12 | `reboot(2)` era ignorado: não havia como desligar pelo desktop | `syscalls.rs`, nº 169 | **implementado** (patch 5) |
 | 13 | `grub.cfg` com comentários `/* */` dava "syntax error" a cada boot | captura do boot | **corrigido** |
-| 11 | Rodar de novo um binário que já está rodando destrói a cópia em execução | um modo `toca notifica` dentro do `/bin/toca` derrubou o desktop no teste | `toca-notifica` virou binário à parte (`0x3B800000`) e o lançador recusa `/bin/toca` |
+| 11 | Rodar de novo um binário que já está rodando destrói a cópia em execução | um modo `toca notifica` dentro do `/bin/toca` derrubou o desktop no teste | `toca-notifica` virou binário à parte (`0x2A000000`) e o lançador recusa `/bin/toca` |
 
 ### Detalhes dos bugs de kernel
 
@@ -179,7 +179,7 @@ no `exit`.
 - **Alocador próprio (`src/aloca.c`):** heap via `brk`, que no OvsbK
   fica logo depois da imagem e fora da arena compartilhada. `mmap` só
   para blocos grandes, sempre devolvidos inteiros.
-- **Endereço fixo `0x3A000000`:** ET_EXEC numa faixa livre do mapa do
+- **Endereço fixo `0x28000000`:** ET_EXEC numa faixa livre do mapa do
   TipOS.
 
 ## 6. Verificações feitas

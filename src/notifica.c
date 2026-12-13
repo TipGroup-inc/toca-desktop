@@ -2,7 +2,7 @@
  *
  *   toca-notifica "Título" ["Texto"]
  *
- * Binário separado do /bin/toca, com base própria (0x3B800000): no OvsbK
+ * Binário separado do /bin/toca, com base própria (0x2A000000): no OvsbK
  * todo ET_EXEC carrega no endereço fixo dele e não há CR3 por processo,
  * então uma segunda cópia do /bin/toca sobrescreveria o desktop.
  * Grava _TOCA_NOTIFY (UTF-8, "título\ntexto") na janela raiz; o Toca vê

@@ -51,7 +51,7 @@ Todas as capturas são do TipOS real, rodando no QEMU (ver
 Instruções completas em [docs/COMPILAR.md](docs/COMPILAR.md). Resumo:
 
 ```bash
-make                 # build/toca (ELF64 ET_EXEC, musl estático, 0x3A000000)
+make                 # build/toca (ELF64 ET_EXEC, musl estático, 0x28000000)
 make testes          # testes automatizados no host
 make tipos           # copia para ../TipOS-staging/userland-tipos/build/toca.elf
 ```

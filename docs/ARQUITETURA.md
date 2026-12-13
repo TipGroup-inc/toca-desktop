@@ -5,7 +5,7 @@
                          ▲  socket UNIX /tmp/.X11-unix/X0
                          │  protocolo X11 (little-endian)
 ┌────────────────────────┴───────────────────────────────────┐
-│ toca (um processo, ET_EXEC em 0x3A000000)                    │
+│ toca (um processo, ET_EXEC em 0x28000000)                    │
 │                                                              │
 │  main.c   laço de eventos (poll), atalhos, despacho          │
 │  xp.c     cliente X11: conexão, pedidos, respostas, eventos  │
@@ -74,7 +74,7 @@ fundo da janela raiz, e o próprio X repinta quando algo se move.
 
 ## Notificações de outros programas
 
-`toca-notifica "Título" "Texto"` (binário à parte, base `0x3B800000`) conecta ao X e grava `_TOCA_NOTIFY`
+`toca-notifica "Título" "Texto"` (binário à parte, base `0x2A000000`) conecta ao X e grava `_TOCA_NOTIFY`
 (UTF-8, `título\ntexto`) na janela raiz. O Toca recebe o
 `PropertyNotify`, mostra o balão e apaga a propriedade.
 
